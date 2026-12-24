@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROBE · Experiment plan</title><style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui;color:#173449;background:#f4f7fa}
+header{background:#112e40;color:white;font-weight:700;padding:18px 5%;letter-spacing:2px;border-bottom:4px solid #53d3bb}
+main{width:min(1150px,92%);margin:30px auto}button{font:inherit;border:none;padding:9px 14px;border-radius:6px;background:#dae5ec;color:#173449;cursor:pointer;margin:0 5px 5px 0}
+button[aria-pressed=true]{background:#006b60;color:white}section{margin-top:15px;max-height:61vh;overflow:auto;background:white;border:1px solid #cfdae2;border-radius:12px}
+table{border-collapse:collapse;font-size:15px;width:100%;text-align:left}th,td{padding:9px 12px;border-bottom:1px solid #dde7ee;vertical-align:top}
+th{position:sticky;top:0;background:#e4eef3}td{overflow-wrap:anywhere;min-width:100px}tr:nth-child(even){background:#f7fafb}#summary{font-weight:600;color:#006659}small{color:#40566c}</style>
+<header>PROBE &nbsp; / &nbsp; PLAN</header>
+<main><h1 id="title"></h1><p id="summary"></p><div id="notes"></div><nav id="tabs"></nav><section><table></table></section><small></small></main>
+<script>
+const r=/*REPORT*/null, $=s=>document.querySelector(s), label=s=>s.replaceAll("_"," ").replace(/^./,x=>x.toUpperCase());
+function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
+$("#title").textContent=r.title;$("#summary").textContent=Object.entries(r.summary).map(([k,v])=>label(k)+" · "+v).join("    /    ");
+r.notes.forEach(n=>add($("#notes"),"p",n));
+for(const s of r.sections){
+ const b=add($("#tabs"),"button",label(s.name)+" · "+s.total);
+ b.onclick=()=>{for(const t of $("#tabs").children)t.setAttribute("aria-pressed",String(t===b));
+ const table=$("table");table.replaceChildren();const keys=Object.keys(s.rows[0]||{}),head=add(table,"tr","");for(const k of keys)add(head,"th",label(k));
+ for(const rec of s.rows){const row=add(table,"tr","");for(const k of keys)add(row,"td",rec[k])}
+ $("small").textContent="Showing "+s.rows.length+" of "+s.total+" rows. See "+s.name+".tsv for the full table."}
+}$("#tabs button")?.click()
+</script></html>

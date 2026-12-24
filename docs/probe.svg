@@ -1,0 +1,7 @@
+<svg viewBox="0 0 1200 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PROBE. Compare workflows. Trace changes. Test findings.">
+<rect width="1200" height="220" rx="18" fill="#102e42"/>
+<g font-family="system-ui, sans-serif"><text x="52" y="48" fill="#73ebd2" font-size="17" letter-spacing="3" font-weight="600">02   /   SENSITIVITY</text>
+<text x="48" y="133" fill="white" font-size="78" font-weight="700">PROBE</text>
+<text x="52" y="181" fill="#d3e6ef" font-size="24">Compare workflows. Trace changes. Test findings.</text></g>
+<path d="M730 110 C820 110 825 45 900 45 H996" fill="none" stroke="#73ebd2" stroke-width="3" opacity="0.5"/><circle cx="900" cy="45" r="5" fill="#fcce7a"/><rect x="1005" y="39" height="12" width="107" rx="6" fill="#73ebd2"/><path d="M730 110 C820 110 825 88 900 88 H996" fill="none" stroke="#73ebd2" stroke-width="3" opacity="0.625"/><circle cx="900" cy="88" r="5" fill="#fcce7a"/><rect x="1005" y="82" height="12" width="54" rx="6" fill="#73ebd2"/><path d="M730 110 C820 110 825 131 900 131 H996" fill="none" stroke="#73ebd2" stroke-width="3" opacity="0.75"/><circle cx="900" cy="131" r="5" fill="#fcce7a"/><rect x="1005" y="125" height="12" width="87" rx="6" fill="#73ebd2"/><path d="M730 110 C820 110 825 174 900 174 H996" fill="none" stroke="#73ebd2" stroke-width="3" opacity="0.875"/><circle cx="900" cy="174" r="5" fill="#fcce7a"/><rect x="1005" y="168" height="12" width="126" rx="6" fill="#73ebd2"/><circle cx="730" cy="110" r="9" fill="#fcce7a"/>
+</svg>

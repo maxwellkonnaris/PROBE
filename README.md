@@ -1,0 +1,87 @@
+![PROBE · Preprocessing Robustness and Outcome Benchmarking Engine](docs/probe.svg)
+
+# PROBE
+
+**Would your finding survive a different preprocessing choice?** PROBE compares workflows on the same sequencing samples. It shows which settings change counts, where detected features disappear and whether the direction and significance of ALDEx3 findings persist.
+
+**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Development build
+
+[Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
+
+## Try it with no study files
+
+In a fresh Python environment, run
+
+~~~sh
+python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip
+probe workbench
+~~~
+
+If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The command is `probe`, the Python module is `probe_seq`, and the distribution is `probe-seq`.
+
+Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. Try switching from feature counts to relative abundance, selecting workflow A, and searching for Maple. These are simulated counts for learning the interface.
+
+The same example works from a terminal.
+
+~~~sh
+probe demo -o tour
+probe verify tour
+probe replay tour -o repeat
+~~~
+
+Open **tour/report.html**. The full TSV tables and checksums are beside it. Always choose a fresh output directory.
+
+## Choose your starting point
+
+| What you have | What to do |
+| --- | --- |
+| Two or more count matrices | [Compare matched samples](docs/benchmark.md) with `probe benchmark --matrices a.tsv b.tsv -o comparison` |
+| Results from multiple pipelines | [Import a design and counts](docs/sensitivity.md#inspecting-or-importing-results) with `probe sensitivity --inputs runs -o review` |
+| Primer-free amplicon FASTQs | Review a plan first, then run the selected workflows below |
+| A processing question outside amplicons | Use `probe design --assay bulk -o guide` for a planning guide. External pipelines must supply the actual results. |
+| A public study accession | Use [Biowzrd](https://github.com/maxwellkonnaris/biowzrd/tree/feature/biowzrd-suite) to discover, download and inspect data before comparison |
+
+### Compare complete 16S workflows
+
+~~~sh
+probe sensitivity --workflows --inputs reads --amplicon-length 260 --plan-only -o plan
+probe sensitivity --workflows --inputs reads --amplicon-length 260 -o comparison
+probe verify comparison
+~~~
+
+Replace 260 with your longest plausible primer-free insert in bases. Omit it for single-end reads. Planning reads all input qualities and checks mate pairing. Open **plan/report.html** and review the options and run count before executing. Each primary configuration adds two complementary split controls unless disabled. The no-cut 16S stress test stays separate.
+
+The full run uses local **R with DADA2** and **VSEARCH**. Select `--dada2` or `--vsearch` to use just one installation. VSEARCH provides UNOISE and de novo OTU clustering. No reference or executable is downloaded automatically. Supply a native genus map or DADA2 training FASTA to compare sequence and genus views. Replay verifies and reuses the saved classifications.
+
+### Follow a finding
+
+Add `groups.tsv` and `--case treated --control baseline` to the analysis for a two-group contrast. This requires a local **ALDEx3** installation. PROBE uses observed integer counts and defaults to gamma 0.5. See [finding stability](docs/sensitivity.md#which-conclusions-move) for pairing and sample requirements.
+
+| Question | Inspect |
+| --- | --- |
+| How much variation occurs between workflows? | `workflow_shares.tsv` and `workflow_distances.tsv` |
+| Which settings matter within a workflow? | Select that workflow and compare share, matched change and split noise |
+| Does the leading setting depend on a single option? | `workflow_omissions.tsv` |
+| Which runs failed or lost a sample? | `run_status.tsv` and `workflow_status.tsv` |
+| Where did disappearing features go? | `read_fates.tsv` when trace evidence exists. Counts alone cannot establish destinations. |
+| Which findings changed? | `taxon_profiles.tsv`, `pipeline_effects.tsv` and `conclusions.tsv` when tests are enabled |
+
+## Interpretation
+
+Shares describe the declared grid. Each complete workflow has equal weight, then each configuration within it has equal weight. A setting's share uses its own workflow's variance as the denominator. Zero variation has no percentage split. Interactions are grouped in the complete-workflow view. A failed or empty primary configuration excludes its workflow from the balanced shares. Check missing runs, effect sizes and split controls before interpreting a ranking.
+
+A stable result may still be inaccurate. A shared forward window or a common genus name cannot establish biological equivalence. Unclassified reads, aggregation and database coverage can all change the comparison. [Read the statistical assumptions and failure modes](docs/sensitivity.md).
+
+## Automation and development
+
+~~~sh
+probe schema sensitivity
+probe --json demo -o automated
+probe request docs/example.json --plan
+python -m pip install -e ".[test]"
+python -m pytest -q
+~~~
+
+JSON requests use the same typed arguments as the CLI. The browser binds to loopback and accepts relative paths in a dedicated workspace. Don't serve a shared or untrusted directory.
+
+PROBE was extracted from [Biowzrd at d0b0888](https://github.com/maxwellkonnaris/biowzrd/tree/d0b0888765526f46cdfed50b3093a32c648f7485). Both packages can be used independently. With both installed, the Biowzrd workbench also exposes PROBE's comparison tools. Older Biowzrd sensitivity reports remain readable. Use their original build for locked replay.
