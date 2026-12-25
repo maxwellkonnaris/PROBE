@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PROBE · Joint preprocessing report</title>
+<title>PROBE · Pipeline comparison</title>
 <style>
 *{box-sizing:border-box}body{background:#f3f6f7;color:#183448;font:16px/1.48 system-ui,sans-serif;margin:0}header{background:#112e40;color:white;padding:17px 5%;font-weight:700}main{width:min(1140px,94%);margin:24px auto 70px}section,details{background:white;border:1px solid #d7e0e4;border-radius:13px;padding:20px;margin:14px 0}h1{font-size:clamp(22px,3vw,32px);line-height:1.24;margin:0 0 16px;max-width:990px}h2,summary{font-size:19px;font-weight:700;margin:0}summary{cursor:pointer}label{display:inline-grid;margin:6px 18px 6px 0;gap:5px;font-size:13px;font-weight:650}select{padding:9px;border:1px solid #a4b6c0;border-radius:7px;background:#fff;color:inherit;font:16px system-ui;max-width:80vw}
 .small,small{color:#496474;font-size:14px}.warn{color:#79431c;background:#fff4df;border-radius:8px;padding:12px}.wrap{overflow:auto;max-height:440px;margin-top:12px}table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:9px 10px;text-align:left;border-bottom:1px solid #e0e9ee;white-space:nowrap}th{background:#edf3f6;position:sticky;top:0}tr:hover{background:#f4faf9}.track{display:flex;height:16px;border-radius:5px;overflow:hidden;background:#edf3f6;min-width:130px}.track i{background:#087b70}.parameter i{background:#526eaa}.combination i{background:#b86730}.kicker{font-weight:700;color:#006e67;font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:0 0 8px}p{margin:9px 0}a{color:#006e67}details p{max-width:900px}li{margin:8px 0}h1,p,li,code{overflow-wrap:anywhere}
@@ -19,26 +19,52 @@ h1{margin:0}#overview{margin:0;max-height:none}.compare .track{min-width:55px;fl
 .track{position:relative}.luck{position:absolute;top:0;bottom:0;width:3px;background:#132d40;box-shadow:0 0 0 1px white}
 #example{background:#00665f;color:white;padding:9px 14px;border:0;border-radius:8px;cursor:pointer;font:inherit}
 #taxonSummary .compare p{margin-top:0}#taxonSummary h2{margin-bottom:12px}
-#figure{overflow-x:auto;margin:12px 0}#figure svg{display:block;width:100%;min-width:735px;height:auto}
+#figure{overflow-x:auto;margin:12px 0}#figure svg{display:block;width:100%;min-width:0;height:auto}
 #paragraph{white-space:pre-line}#results button{padding:7px 12px;font:inherit;font-size:14px;color:#075f58;border:1px solid #83b4b0;background:#f4faf9;border-radius:8px;cursor:pointer}
 #results details{padding:10px 14px}#resultLead{font-size:clamp(20px,3vw,27px)}#designNote{color:#345267}
+[hidden]{display:none!important}
+body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
+.workflow header{padding:12px max(3%,calc((100% - 1000px)/2));font-size:14px;letter-spacing:.045em}
+.workflow main{max-width:1000px;margin:14px auto 36px}
+.workflow #intro{display:grid;grid-template-columns:minmax(140px,1fr) 3fr;align-items:center;gap:12px 24px}
+.workflow #intro .controls{margin:0;display:block}.workflow #intro select{max-width:100%;width:100%;font-weight:650}
+.workflow #intro label{display:grid}
+#studyStats{display:flex;justify-content:space-between;gap:12px}
+#studyStats span{display:block;font-size:13px;color:#476273}#studyStats strong{font-size:20px;font-weight:650}
+#designNote{grid-column:1/-1;margin:0;border-top:1px solid #dfebef;padding-top:9px;font-size:14px;line-height:1.35}
+.figureHead,.figureFoot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.figureHead h1{font-size:clamp(19px,2.8vw,24px);letter-spacing:-.025em}
+#results #saveFigure{background:#00665f;color:white;border-color:#00665f;font-weight:600}
+#results #resultLead{font-size:16px;font-weight:500;margin:4px 0;color:#375565}
+#results #figure{margin:16px 0 10px;padding-top:8px;border-top:1px solid #dce6eb}
+#results details{border:0;border-top:1px solid #dce6eb;border-radius:0;padding:10px 0 0;margin:10px 0 0}
+#results summary,#limits summary{font-size:15px;color:#075f58}
+#results details p{font-size:15px;max-width:78ch}
+#details #lead{font-size:20px;margin-top:12px}
+.workflow #details #sharePanel>.controls{margin-top:10px}
+.workflow #details #shareIntro :is(#action,#scope,#evidence){font-size:14px}
+.workflow #details #workflowInfo{max-width:78ch}
+.workflow #details summary{font-size:16px}
+#conclusion table{font-size:15px}#conclusion td:not(:first-child),#conclusion th:not(:first-child){text-align:right}
+@media(max-width:700px){.workflow #intro{grid-template-columns:1fr}#studyStats{display:grid;grid-template-columns:1fr 1fr 1fr}#studyStats strong{font-size:17px}.workflow #intro label{grid-template-columns:auto 1fr;align-items:center;gap:10px}.workflow #intro select{min-width:0}#studyStats>div:last-child{grid-column:span 2}.workflow #results{padding:12px}}
 </style>
 <header id="head"></header>
 <main>
 <section class="intro" id="intro">
-<h2 id="designTitle" hidden>Study design</h2>
+
 <div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label><label id="workflowLabel" style="display:none">Breakdown<select id="workflow"></select></label></div>
-<p id="study"></p><p id="designNote"></p>
+<div id="studyStats" hidden></div><p id="study"></p><p id="designNote" hidden></p>
 <div id="shareIntro">
 
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
 
 <p id="scope" class="small"></p></div></section>
 <section id="results" hidden>
-<h1 id="resultLead"></h1><div id="figure"></div>
-<p id="mergingLimit"></p><p id="legend" class="small"></p>
-<button id="copyLegend">Copy legend</button> <button id="saveFigure">Download figure · SVG</button>
-<details><summary>Results paragraph</summary><p id="paragraph"></p><button id="copyResults">Copy results</button></details>
+<div class="figureHead"><h1>Estimated relative abundance</h1><button id="saveFigure">Download SVG</button></div>
+<p id="resultLead"></p><div id="figure"></div>
+<div class="small figureFoot"><span>Bars show means · Dots show samples or sample pairs</span><span id="mergeHint"></span></div>
+<details id="legendPanel"><summary>Figure legend</summary><p id="legend"></p><p id="mergingLimit"></p><button id="copyLegend">Copy legend</button></details>
+<details id="textPanel"><summary>Results paragraph</summary><p id="paragraph"></p><button id="copyResults">Copy results</button></details>
 </section>
 <section class="overview"><div class="compare"><div><h3 id="exactTitle" hidden>Exact sequences</h3><div id="overview" class="wrap"></div></div>
 <div id="mergedPanel" hidden><h3>Similar sequences merged (97%)</h3><div id="mergedOverview" class="wrap"></div></div></div>
@@ -49,8 +75,8 @@ h1{margin:0}#overview{margin:0;max-height:none}.compare .track{min-width:55px;fl
 <div class="compare"><div><h3 id="taxonTitle" hidden>Exact sequences</h3><p id="sources"></p></div>
 <div id="clusterSummary" hidden><h3>Similar sequences merged (97%)</h3><p id="mergedHeadline"></p></div></div>
 <button id="example" hidden>Show me an example</button><p class="small" id="sourceNote"></p></section>
-<section id="findingsPanel" hidden><h2>Effect on findings</h2><p id="conclusion"></p></section>
-<section id="limits" hidden><h2>Limits</h2><p id="limitsText"></p></section>
+<section id="findingsPanel" hidden><h2>Effect on findings</h2><div class="wrap" id="conclusion"></div></section>
+<details id="limits" hidden><summary>Study design &amp; limits</summary><p id="limitsText"></p></details>
 <section id="explorer"><h2>Follow a sequence or feature</h2>
 <label>Search<input id="search" type="search" placeholder="Name or sequence ID"></label>
 <label>Feature<select id="feature"></select></label>
@@ -58,7 +84,7 @@ h1{margin:0}#overview{margin:0;max-height:none}.compare .track{min-width:55px;fl
 <details id="details"><summary>Supporting detail <span class="small" id="checks"></span></summary>
 <div id="sharePanel" hidden><h2>Variance among pipelines</h2><div class="controls" id="detailControls"></div></div>
 <div id="warnings"></div>
-<h2>What accounts for the variation?</h2>
+<h2 id="partitionTitle">What accounts for the variation?</h2>
 <p class="small">Shares divide the observed spread. Split noise is shown in percentage points of that total. Option averages describe estimation pipelines. The overview compares the most separated option averages within each source. Findings count significant features per tested pipeline. Matched comparisons measure the fraction of relative abundance redistributed and the number of features gained or lost per sample. Effect sizes show the root mean square contribution per common feature. A dash means no comparable measurement.</p>
 <p id="workflowInfo" class="small" hidden></p><div id="partition" class="wrap"></div><p id="note" class="small"></p>
 <section id="detection"><h2>How many features were detected?</h2><p class="small">Mean per sample, across pipelines with the listed option. Bars divide the same feature set into detected features and zeros.</p><div class="wrap" id="detChart"></div></section>
@@ -89,7 +115,7 @@ function findingSummary(r){
 }
 function panel(title,desc,key,rows,open=false){
  if(!rows.length)return;
- const box=el("details");box.open=open;const wrap=el("div");wrap.className="wrap";
+ const box=el("details");box.open=open&&!report.settings.workflows;const wrap=el("div");wrap.className="wrap";
  const fields=Object.keys(rows[0]).filter(k=>k!=="dataset");
  box.append(el("summary",title),el("p",desc),wrap,el("small","Preview up to 100 rows. Full table · "+key+".tsv"));
  table(wrap,fields.map(nice),rows.slice(0,100).map(r=>fields.map(k=>r[k])));
@@ -284,7 +310,10 @@ function bar(row){
 }
 /*EFFECTS*/
 if(report.settings.workflows){
- $("designTitle").hidden=$("sharePanel").hidden=false;
+ document.body.classList.add("workflow");
+ $("head").textContent="PROBE   /   Pipeline comparison   ·   "+report.version;
+ $("sharePanel").hidden=$("designNote").hidden=false;
+ $("limits").querySelector("summary").after($("study"));
  $("detailControls").append($("metric").parentElement,$("workflowLabel"));
  $("sharePanel").append($("shareIntro"),document.querySelector(".overview"),$("randomCheck"));
  $("details").append($("explorer"));
@@ -354,7 +383,7 @@ function workflowView(d,pick,reset){
  if(genus)$("scope").textContent+=" · "+decimal(main.reduce((a,r)=>a+r.unclassified,0))+" unclassified reads across main runs";
  $("workflowInfo").hidden=false;
  $("workflowInfo").textContent="Read-sampling variation, estimated from split halves, is split-read variation divided by total variation. The mark stops at 100%. This comparison is descriptive. A dash means unavailable. Matched changes average pairs differing only at the named setting. Shares describe finished runs. On uneven grids the residual includes unresolved interactions. Unresolved means the settings cannot be separated. Count distances sum absolute differences across features. Composition distances use half the sum of absolute differences in proportions. Both compare workflow means within each sample. See workflow_shares.tsv for the complete breakdown.";
- $("partition").parentElement.querySelector("h2").textContent="What was compared?";
+ $("partitionTitle").hidden=true;
  $("workflowInfo").previousElementSibling.hidden=true;
  $("partition").hidden=true;$("detection").hidden=true;
  $("warnings").replaceChildren();$("panels").replaceChildren();

@@ -126,7 +126,7 @@ def test_report_outcome_and_example(tmp_path):
         ],
         timeout=45,
     ).decode()
-    assert "<body>checks passed" in dom, dom[-400:]
+    assert ">checks passed</body>" in dom, dom[-400:]
 
 
 def test_effect_size_and_disjoint_read_shares():

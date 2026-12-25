@@ -129,8 +129,11 @@ def instrument_report(folder):
         requirePanel($("panels").textContent.includes("Distribution of variation"),"variation");
         requirePanel($("results").querySelector("svg circle"),"effect figure");
         if(report.summary.studies[d].samples>1){
-          for(const title of ["a   ","b   ","c   "])requirePanel($("figure").textContent.includes(title),title);
+          for(const title of ["Mean difference","One setting at a time","Share of assigned reads"])requirePanel($("figure").textContent.includes(title),title);
         }
+        const ticks=[...$("figure").querySelectorAll(".axisTick")];
+        requirePanel(ticks.length>=3&&ticks.every(n=>n.getAttribute("text-anchor")==="middle"),"centered axis ticks");
+        requirePanel(!$("legendPanel").open&&!$("textPanel").open,"compact results");
         if(report.settings.case)requirePanel(!$("findingsPanel").hidden&&$("conclusion").textContent,"findings");
       }
       for(const f of options("feature")){
