@@ -138,7 +138,15 @@ def test_baseline_and_stress_roundtrip(tmp_path):
     ).read_bytes()
     sensitivity.sensitivity(tmp_path / "base", folder, baseline_only=True, **opts)
     runs = list(tables.rows(tmp_path / "base/design.tsv"))
-    assert len(runs) == 6 and all(r["role"] == "choice" for r in runs)
+    assert len(runs) == 6
+    assert all(
+        r["role"] == ("stress" if r["workflow"] == "Deblur" else "choice") for r in runs
+    )
+    assert all(
+        r["role"] == "stress"
+        for r in tables.rows(tmp_path / "plan/design.tsv")
+        if r["workflow"] == "Deblur"
+    )
     for r in runs:
         if r["workflow"] in ("OTU", "UNOISE"):
             values = {k: v[1] for k, v in json.loads(r["configuration"]).items()}
@@ -269,3 +277,199 @@ def test_sra_mate_suffix_requires_same_spot(tmp_path):
     c.write_text("@SRR123.98.2\nTG\n+\nII\n")
     with pytest.raises(ValueError, match="Mate IDs"):
         list(reads.paired_records(a, c))
+
+
+def test_same_reference_for_processing_and_split_sd():
+    full = [
+        {"s": {"a": 8, "b": 2, "rare": 1}},
+        {"s": {"a": 2, "b": 8, "rare": 4, "z": 6}},
+    ]
+    halves = [
+        [{"s": {"a": 4, "b": 1}}, {"s": {"a": 1, "b": 4, "rare": 2}}],
+        [{"s": {"a": 1, "b": 4, "rare": 1}}, {"s": {"a": 4, "b": 1, "rare": 2}}],
+    ]
+    out = defaultdict(list)
+    warnings = diagnostics.cells(
+        "D",
+        ["A", "B"],
+        {"W": [0, 1]},
+        [{"x": 1}, {"x": 2}],
+        full,
+        ["s"],
+        halves,
+        set(),
+        out,
+    )
+    assert any("Fewer than 10" in w for w in warnings)
+    assert [r["feature"] for r in out["cell_reference"]] == ["a", "b"]
+    by = {r["feature"]: r for r in out["cell_variability"]}
+    assert by["a"]["log2_sd"] == by["a"]["split_sd"] == by["a"]["sd_ratio"] == 1
+    assert by["rare"]["split_sd"] == by["rare"]["sd_ratio"] == ""
+    assert (by["z"]["count_min"], by["z"]["count_max"]) == (0, 6)
+    assert (by["z"]["relative_min"], by["z"]["relative_max"]) == (0, 0.3)
+    assert by["a"]["relative_max"] == pytest.approx(8 / 11)
+
+
+def test_empty_split_intersection_preserves_only_full_spread():
+    full = [{"s": {"a": 8, "b": 2}}, {"s": {"a": 2, "b": 8}}]
+    halves = [[{"s": {"a": 4}}] * 2, [{"s": {"b": 4}}] * 2]
+    out = defaultdict(list)
+    warnings = diagnostics.cells(
+        "D",
+        ["A", "B"],
+        {"W": [0, 1]},
+        [{"x": 1}, {"x": 2}],
+        full,
+        ["s"],
+        halves,
+        set(),
+        out,
+    )
+    assert any("No reference survived" in w for w in warnings)
+    assert all(
+        r["log2_sd"] == 1 and r["sd_ratio"] == "" for r in out["cell_variability"]
+    )
+
+
+def test_swarm_filters_seed_quality_and_cluster_support_before_tracing(
+    tmp_path, monkeypatch
+):
+    # One high-quality seed copy rescues its cluster. Good members cannot rescue a bad seed.
+    a, b, c, d, e, f = [
+        "A" * 38 + suffix for suffix in ["AA", "CC", "GG", "TT", "AC", "CA"]
+    ]
+    records = {
+        "x": [
+            (a, "!"),
+            (a, "I"),
+            (b, "I"),
+            (c, "I"),
+            (c, "I"),
+            (d, "!"),
+            (d, "!"),
+            (d, "!"),
+            (e, "I"),
+            (f, "I"),
+        ],
+        "y": [(b, "I")],
+    }
+    libs = []
+    for s, rows in records.items():
+        path = tmp_path / (s + ".fq")
+        path.write_text(
+            "".join(
+                f"@{i}\n{seq}\n+\n{q * len(seq)}\n" for i, (seq, q) in enumerate(rows)
+            )
+        )
+        libs.append(dict(Accession=s, Fastq1=path, Fastq2=""))
+
+    def invoke(args, tmp):
+        seqs = extra_workflows.fasta(tmp / "unique.fa")
+        ids = {s: i for i, s in seqs.items()}
+        groups = [(a, e), (b,), (c,), (d, f)]
+        if args[0] == "swarm":
+            (tmp / "clusters").write_text(
+                "".join(" ".join(ids[s] for s in g) + "\n" for g in groups)
+            )
+        else:
+            (tmp / "clean.fa").write_text(
+                "".join(f">{ids[g[0]]}\n{g[0]}\n" for g in groups)
+            )
+
+    monkeypatch.setattr(extra_workflows, "invoke", invoke)
+    trace = []
+    counts, stages = extra_workflows.swarm(
+        libs,
+        dict(fastidious="on"),
+        dict(threads=1),
+        tmp_path,
+        lambda *r: trace.append(r),
+    )
+    assert counts == {"x": {a: 3, b: 1}, "y": {b: 1}}
+    assert stages["x"] == dict(nonchimeric=10, seed_quality=6, cluster_support=4)
+    assert trace == [("x", 0, a), ("x", 1, a), ("x", 2, b), ("x", 8, a), ("y", 0, b)]
+
+
+@pytest.mark.parametrize("method", ["consensus", "pooled", "per-sample"])
+def test_dada_joint_chimeras_filter_counts_and_trace(tmp_path, monkeypatch, method):
+    calls = []
+
+    def fake(libs, cfg, opts, work, assign):
+        assert cfg["chimera"] == "none"
+        sample = libs[0]["Accession"]
+        (work / "out").mkdir()
+        tables.write_rows(
+            work / "out/assignments.tsv",
+            [
+                dict(sample=sample, fragment=j, target=f)
+                for j, f in enumerate(["keep", "drop"])
+            ],
+        )
+        return {sample: {"keep": 1, "drop": 1}}, {
+            sample: {"combined": 2, "retained": 2}
+        }
+
+    def invoke(args, tmp):
+        calls.append(args)
+        assert args[4] == method and len(args[6:]) == 2
+        assert args[3].index("mergeSequenceTables") < args[3].index(
+            "removeBimeraDenovo"
+        )
+        rows = [dict(feature="keep", a=1, b=1)]
+        if method == "per-sample":
+            rows.append(dict(feature="drop", a=0, b=1))
+        tables.write_rows(tmp / "retained.tsv", rows)
+
+    monkeypatch.setattr(workflows, "dada_batch", fake)
+    monkeypatch.setattr(workflows, "invoke", invoke)
+    traced = []
+    counts, stages = workflows.dada(
+        [dict(Accession=s, batch=s) for s in "ab"],
+        dict(chimera=method),
+        dict(threads=1),
+        tmp_path,
+        lambda *r: traced.append(r),
+    )
+    expected = [("a", 0, "keep"), ("b", 0, "keep")]
+    if method == "per-sample":
+        expected.append(("b", 1, "drop"))
+    assert len(calls) == 1 and traced == expected
+    assert counts["a"] == {"keep": 1}
+    assert counts["b"] == (
+        {"keep": 1, "drop": 1} if method == "per-sample" else {"keep": 1}
+    )
+    for s in "ab":
+        assert stages[s] == {"combined": 2, "retained": sum(counts[s].values())}
+
+
+def test_deblur_validation_only_and_import_guard(tmp_path, monkeypatch):
+    folder = tmp_path / "input"
+    folder.mkdir()
+    (folder / "S.fq").write_text("@a\n" + "ACGT" * 30 + "\n+\n" + "I" * 120 + "\n")
+    monkeypatch.setattr(extra_workflows, "versions", lambda opts: {})
+    monkeypatch.setattr(
+        extra_workflows, "deblur", lambda *args: ({"S": {"A" * 80: 1}}, {"S": {}})
+    )
+    dest = tmp_path / "out"
+    result = sensitivity.sensitivity(dest, folder, workflows=True, deblur=True)
+    assert result["summary"]["pipelines"] == 0
+    assert (dest / "native_counts.tsv").exists()
+    assert not (dest / "workflow_shares.tsv").exists()
+    assert all(r["role"] == "stress" for r in tables.rows(dest / "design.tsv"))
+    bad = tmp_path / "import"
+    bad.mkdir()
+    tables.write_rows(
+        bad / "design.tsv",
+        [
+            dict(
+                next(tables.rows(dest / "design.tsv")),
+                workflow="QIIME 2 Deblur",
+                role="choice",
+            )
+        ],
+    )
+    tables.write_rows(
+        bad / "counts.tsv", [dict(run="W00001", sample="s", feature="A", count=1)]
+    )
+    with pytest.raises(ValueError, match="validation only"):
+        sensitivity.sensitivity(tmp_path / "bad", bad)

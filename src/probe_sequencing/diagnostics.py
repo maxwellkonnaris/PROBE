@@ -60,13 +60,35 @@ def breakdown(values, groups, configs):
 
 def cells(dataset, ids, groups, configs, full, names, halves, unsupported, out):
     """Separate detection and positive log ratios on a fixed per-sample reference."""
-    represented = [set().union(*(set(row) for row in a.values())) for a in full]
+    represented = [
+        {f for row in a.values() for f, n in row.items() if n > 0} for a in full
+    ]
     owner = {i: w for w, idx in groups.items() for i in idx}
     features = sorted(set().union(*represented))
     coverage = Counter(f for fs in represented for f in fs)
+    warnings = []
+    small, no_split = [], []
     for sample in names:
         rows = [a[sample] for a in full]
-        common = sorted(set.intersection(*(set(row) for row in rows)))
+        depths = [sum(row.values()) for row in rows]
+        common = set.intersection(
+            *({f for f, n in row.items() if n > 0} for row in rows)
+        )
+        if len(halves) == 2:
+            shared = common.copy()
+            for half in halves:
+                for i, counts in enumerate(half):
+                    if owner[i] not in unsupported:
+                        shared.intersection_update(
+                            f for f in common if counts[sample].get(f, 0) > 0
+                        )
+            if shared:
+                common = shared
+            elif common:
+                no_split.append(sample)
+        common = sorted(common)
+        if len(common) < 10:
+            small.append(sample)
         for f in common:
             out["cell_reference"].append(
                 dict(dataset=dataset, sample=sample, feature=f)
@@ -80,7 +102,9 @@ def cells(dataset, ids, groups, configs, full, names, halves, unsupported, out):
         centers = [center(row) for row in rows]
         hcenters = [[center(a[sample]) for a in half] for half in halves]
         for f in features:
-            positive = [i for i, row in enumerate(rows) if row.get(f, 0) > 0]
+            counts = [row.get(f, 0) for row in rows]
+            relative = [n / depth for n, depth in zip(counts, depths) if depth]
+            positive = [i for i, n in enumerate(counts) if n > 0]
             unknown = len(ids) - coverage[f]
             # With only one reference, its ratio to itself would be a false zero.
             ratios = {
@@ -135,6 +159,10 @@ def cells(dataset, ids, groups, configs, full, names, halves, unsupported, out):
                     else "",
                     observed_zero=len(ids) - unknown - len(positive),
                     not_represented=unknown,
+                    count_min=min(counts),
+                    count_max=max(counts),
+                    relative_min=min(relative, default=""),
+                    relative_max=max(relative, default=""),
                     reference_size=len(common),
                     log2_sd=sd,
                     log2_min=min(values, default=""),
@@ -147,6 +175,20 @@ def cells(dataset, ids, groups, configs, full, names, halves, unsupported, out):
                     sd_ratio=sd / sampling if sd != "" and sampling else "",
                 )
             )
+
+    if small:
+        warnings.append(
+            f"{dataset} · Fewer than 10 reference features in {len(small)} of {len(names)} samples "
+            f"({', '.join(small[:5])}{', …' if len(small) > 5 else ''}). "
+            "Including a feature in its own small reference can shrink its log-ratio SD. "
+            "Check count and relative-abundance ranges. An empty reference gives no SD."
+        )
+    if no_split:
+        warnings.append(
+            f"{dataset} · No reference survived both halves for {len(no_split)} samples. "
+            "Only full-run spread is available for those samples."
+        )
+    return warnings
 
 
 def matching(dataset, ids, full, out, sequences):
