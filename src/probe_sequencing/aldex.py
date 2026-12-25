@@ -22,7 +22,7 @@ def call(args, folder=None):
     env = os.environ.copy()
     if getattr(sys, "frozen", False):
         env["LD_LIBRARY_PATH"] = env.get("LD_LIBRARY_PATH_ORIG", "")
-    with as_file(files("probe_sequencing").joinpath("aldex_bridge.R")) as bridge:
+    with as_file(files(__package__).joinpath("aldex_bridge.R")) as bridge:
         proc = subprocess.run(
             [exe, "--vanilla", str(bridge.resolve()), *args],
             cwd=folder,

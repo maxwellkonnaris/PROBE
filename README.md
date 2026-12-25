@@ -4,20 +4,20 @@
 
 **Would your finding survive a different preprocessing choice?** PROBE compares workflows on the same sequencing samples. It shows which settings change counts, where detected features disappear and whether the direction and significance of ALDEx3 findings persist.
 
-**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Development build
+**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Version 0.1.0
 
-[Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
+[Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.0.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
 
 ## Try it with no study files
 
 In a fresh Python environment, run
 
 ~~~sh
-python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip
+python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.0.zip
 probe workbench
 ~~~
 
-If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. Install this development build from GitHub or its wheel. The unrelated `probe` project on PyPI is a different application.
+If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. Install this release from GitHub or its wheel. The unrelated `probe` project on PyPI is a different application.
 
 Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. Try switching from feature counts to relative abundance, selecting workflow A, and searching for Maple. These are simulated counts for learning the interface.
 
@@ -68,7 +68,7 @@ Add `groups.tsv` and `--case treated --control baseline` to the analysis for a t
 
 ## Interpretation
 
-Shares describe the declared grid. Each complete workflow has equal weight, then each configuration within it has equal weight. A setting's share uses its own workflow's variance as the denominator. Zero variation has no percentage split. Interactions are grouped in the complete-workflow view. A failed or empty primary configuration excludes its workflow from the balanced shares. Check missing runs, effect sizes and split controls before interpreting a ranking.
+Shares describe successful main runs. Each workflow with at least one successful configuration has equal weight, then each successful configuration within it has equal weight. A setting's share uses its own workflow's variance as the denominator. Zero variation has no percentage split. Interactions are grouped in the complete-workflow view. A failed or empty run excludes only that configuration. Failures can bias the result. Confounded settings are marked unresolved. Check missing runs, effect sizes and split controls before interpreting a ranking.
 
 A stable result may still be inaccurate. A shared forward window or a common genus name cannot establish biological equivalence. Unclassified reads, aggregation and database coverage can all change the comparison. [Read the statistical assumptions and failure modes](docs/sensitivity.md).
 

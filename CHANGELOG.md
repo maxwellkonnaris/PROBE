@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.0
+
+* Retain successful configurations after a failed or empty primary run. Report unresolvable setting effects explicitly and show coverage in the workflow selector and reports.
+* Exercise the installed wheel and VSEARCH on Linux, macOS and Windows, including Python 3.10 on Linux.
+* Maintain the shared DADA2 and ALDEx3 adapters here. Biowzrd tests its copies against this tag.
+
 ## 0.1.0.dev2
 
 The Python distribution is now `probe-sequencing` and the import is `probe_sequencing`. The `probe` command is unchanged. Use a fresh environment when migrating an earlier installation to avoid overlapping command launchers.
