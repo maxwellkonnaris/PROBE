@@ -232,7 +232,7 @@ def test_no_variation_does_not_prompt_review(tmp_path):
     dest = tmp_path / "summary"
     summary.summarize([run], dest)
     assert not (dest / "checks.tsv").exists()
-    assert "Review flags" not in (dest / "report.html").read_text()
+    assert "Review flags" not in (dest / "report.html").read_text(encoding="utf8")
     assert {r["top_setting"] for r in tables.rows(dest / "dataset_summary.tsv")} == {
         "no variation"
     }

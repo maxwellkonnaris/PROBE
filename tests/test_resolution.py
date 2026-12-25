@@ -90,7 +90,7 @@ def test_report_outcome_and_example(tmp_path):
     example.demo(folder)
     page = tmp_path / "check.html"
     page.write_text(
-        (folder / "report.html").read_text()
+        (folder / "report.html").read_text(encoding="utf8")
         + """
     <script>
     const fixed=$("sources").textContent;
@@ -111,7 +111,8 @@ def test_report_outcome_and_example(tmp_path):
     tests.push(splitPercent([{pct:33.36},{pct:33.36},{pct:33.28}]).reduce((a,b)=>a+b,0).toFixed(1)==="100.0");
     tests.push($("profile").textContent.includes("Mean relative abundance by workflow"));
     document.body.textContent=tests.every(Boolean)?"checks passed":JSON.stringify(tests);
-    </script>"""
+    </script>""",
+        encoding="utf8",
     )
     dom = subprocess.check_output(
         [

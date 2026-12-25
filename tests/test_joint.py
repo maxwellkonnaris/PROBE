@@ -210,7 +210,7 @@ def test_joint_demo_replay(tmp_path):
         r["method"] for r in rows(d, "option_metrics") if r["step"] == "database"
     } == {"complete", "partial"}
     assert all(r["pipelines"] == "8" for r in rows(d, "grid"))
-    assert "/*REPORT*/null" not in (d / "report.html").read_text()
+    assert "/*REPORT*/null" not in (d / "report.html").read_text(encoding="utf8")
     pipelines.replay(d, tmp_path / "again")
     assert rows(d, "shares_counts") == rows(tmp_path / "again", "shares_counts")
 
@@ -491,8 +491,10 @@ def test_comparison_runs_cannot_change_shares_or_feature_universe(tmp_path):
             ]
 
         assert estimates(core) == estimates(augmented)
-    assert "Sensitivity to these pipelines" in (augmented / "report.html").read_text()
-    assert "95% interval" not in (augmented / "report.html").read_text()
+    assert "Sensitivity to these pipelines" in (augmented / "report.html").read_text(
+        encoding="utf8"
+    )
+    assert "95% interval" not in (augmented / "report.html").read_text(encoding="utf8")
 
 
 def test_extra_fragments_do_not_shorten_the_shared_region():
@@ -681,7 +683,7 @@ def test_joint_summary_in_chrome(tmp_path):
     )
     probe = tmp_path / "check.html"
     probe.write_text(
-        html.read_text().replace(
+        html.read_text(encoding="utf8").replace(
             "</script>",
             """
     const check=[];
@@ -692,7 +694,8 @@ def test_joint_summary_in_chrome(tmp_path):
     check.push($("overview").querySelectorAll("th").length,$("overview").querySelector("td").textContent,$("details").open);
     document.body.textContent=JSON.stringify(check);
     </script>""",
-        )
+        ),
+        encoding="utf8",
     )
     dom = subprocess.run(
         [
@@ -713,5 +716,7 @@ def test_joint_summary_in_chrome(tmp_path):
     )
     assert "85.0%" in counts and "51.0%" in counts
     assert "23.0% of relative abundance" in composition and "kept" not in composition
-    assert "significant sequences" in findings and "(4)" in findings and "(0)" in findings
+    assert (
+        "significant sequences" in findings and "(4)" in findings and "(0)" in findings
+    )
     assert (columns, first, opened) == (4, "Filtering", False)

@@ -22,7 +22,7 @@ def test_demo_and_replay(tmp_path, capsys):
     assert cli.main(["--json", "demo", "-o", str(first)]) == 0
     data = json.loads(capsys.readouterr().out)["result"]["summary"]
     assert (data["mode"], data["runs"], data["pipelines"]) == ("Synthetic", 24, 8)
-    assert "PROBE" in (first / "report.html").read_text()
+    assert "PROBE" in (first / "report.html").read_text(encoding="utf8")
     assert reports.verify(first)["verified"] >= 10
     pipelines.replay(first, second)
     assert (first / "workflow_shares.tsv").read_bytes() == (
@@ -74,5 +74,5 @@ def test_plan_and_command_help(tmp_path, capsys):
         assert "usage: probe" in capsys.readouterr().out
     plan = tmp_path / "plan"
     assert cli.main(["design", "--assay", "bulk", "-o", str(plan)]) == 0
-    assert "PROBE" in (plan / "report.html").read_text()
+    assert "PROBE" in (plan / "report.html").read_text(encoding="utf8")
     assert reports.verify(plan)["verified"] > 0

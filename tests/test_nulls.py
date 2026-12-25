@@ -59,7 +59,7 @@ def test_saved_counts_reuse_and_failed_tests(tmp_path, monkeypatch, capsys):
     assert float(rows[0]["percent"]) == pytest.approx(100 / 9)
     assert rows[0]["failed_tests"] == "1"
     assert calls[:10] == calls[10:20]
-    assert "Only 10 of 100" in (dest / "report.html").read_text()
+    assert "Only 10 of 100" in (dest / "report.html").read_text(encoding="utf8")
 
 
 def test_one_group_and_identical_table_cache(tmp_path, monkeypatch):

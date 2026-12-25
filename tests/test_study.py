@@ -56,7 +56,7 @@ def test_report_scope(tmp_path):
     text = run["summary"]["studies"]["Synthetic"]["text"]
     assert "same 6 samples 8 ways, using 2 workflows" in text
     assert "No groups supplied" in text
-    html = (tmp_path / "out/report.html").read_text()
+    html = (tmp_path / "out/report.html").read_text(encoding="utf8")
     assert (
         "Read-sampling variation, estimated from split halves" in html
         and "Split noise (pp)" not in html
