@@ -35,6 +35,7 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 .figureHead,.figureFoot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .figureHead h1{font-size:clamp(19px,2.8vw,24px);letter-spacing:-.025em}
 #results #saveFigure{background:#00665f;color:white;border-color:#00665f;font-weight:600}
+#conclusion td:first-child{white-space:normal}
 #results #resultLead{font-size:16px;font-weight:500;margin:4px 0;color:#375565}
 #results #figure{margin:16px 0 10px;padding-top:8px;border-top:1px solid #dce6eb}
 #results details{border:0;border-top:1px solid #dce6eb;border-radius:0;padding:10px 0 0;margin:10px 0 0}
@@ -61,19 +62,20 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 <p id="scope" class="small"></p></div></section>
 <section id="results" hidden>
 <div class="figureHead"><h1>Estimated relative abundance</h1><button id="saveFigure">Download SVG</button></div>
+<p class="small" id="readDefinition"></p>
 <p id="resultLead"></p><div id="figure"></div>
-<div class="small figureFoot"><span>Bars show means · Dots show samples or sample pairs</span><span id="mergeHint"></span></div>
+<div class="small figureFoot"><span>Bars show averages · Dots show samples or sample pairs</span><span id="mergeHint"></span></div>
 <details id="legendPanel"><summary>Figure legend</summary><p id="legend"></p><p id="mergingLimit"></p><button id="copyLegend">Copy legend</button></details>
 <details id="textPanel"><summary>Results paragraph</summary><p id="paragraph"></p><button id="copyResults">Copy results</button></details>
 </section>
-<section class="overview"><div class="compare"><div><h3 id="exactTitle" hidden>Exact sequences</h3><div id="overview" class="wrap"></div></div>
-<div id="mergedPanel" hidden><h3>Similar sequences merged (97%)</h3><div id="mergedOverview" class="wrap"></div></div></div>
+<section class="overview"><div class="compare"><div><h3 id="exactTitle" hidden>Every different sequence counted separately</h3><div id="overview" class="wrap"></div></div>
+<div id="mergedPanel" hidden><h3>Near-identical sequences counted as one (97%)</h3><div id="mergedOverview" class="wrap"></div></div></div>
 <p id="luckNote" class="small"></p>
 <p id="mergeNote" class="small" hidden>Merging can hide real differences between close relatives. “Merged into” means another member of the same cluster was present in that pipeline. It does not establish where individual reads went. See merged_missing.tsv for missing sequences when present.</p></section>
 <details id="randomCheck" hidden><summary>Random split check</summary><p id="randomNote"></p><div class="wrap" id="randomTable"></div></details>
 <section id="taxonSummary" hidden><h2>Estimated relative abundance of each sequence</h2>
-<div class="compare"><div><h3 id="taxonTitle" hidden>Exact sequences</h3><p id="sources"></p></div>
-<div id="clusterSummary" hidden><h3>Similar sequences merged (97%)</h3><p id="mergedHeadline"></p></div></div>
+<div class="compare"><div><h3 id="taxonTitle" hidden>Every different sequence counted separately</h3><p id="sources"></p></div>
+<div id="clusterSummary" hidden><h3>Near-identical sequences counted as one (97%)</h3><p id="mergedHeadline"></p></div></div>
 <button id="example" hidden>Show me an example</button><p class="small" id="sourceNote"></p></section>
 <section id="findingsPanel" hidden><h2>Effect on findings</h2><div class="wrap" id="conclusion"></div></section>
 <details id="limits" hidden><summary>Study design &amp; limits</summary><p id="limitsText"></p></details>

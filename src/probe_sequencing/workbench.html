@@ -25,6 +25,7 @@ button,a.action{display:inline-block;cursor:pointer;border:0;font:inherit;font-w
 <label><input id="halves" type="checkbox" checked> Include complementary split controls</label></div>
 <div id="summaryInputs" hidden><label>Finished report folders, one path per line<textarea id="directories" rows="4" placeholder="out1&#10;out2&#10;out3"></textarea></label></div>
 <div id="matrix" hidden><label>Matrix files, one path per line<textarea id="matrices" rows="3" placeholder="counts/first.tsv&#10;counts/second.tsv"></textarea></label></div>
+<label id="unitLabel" hidden>Sampling unit (optional)<input id="unitName" placeholder="well, site or patient"></label>
 <details id="da" hidden><summary>Test findings with ALDEx3</summary><p>A case-control contrast requires groups.tsv. Leave both fields blank to skip it. Statistical checks require local R with ALDEx3.</p><label>Case group<input id="case"></label><label>Control group<input id="control"></label>
 <label>Random splits (optional)<input type="number" min="1" id="null_splits" placeholder="100"></label><label>One group for splits (required with groups.tsv)<input id="null_group"></label><small>To reuse final counts, choose Existing runs and enter a finished report folder. Leave the contrast blank.</small></details>
 <label>New output folder<input id="output" required></label>
@@ -46,14 +47,14 @@ const modes={
  import:["Compare runs","Choose a directory containing design.tsv and counts.tsv. Include run_status.tsv for failed runs."],
  summary:["Summarize studies","Verify reports and compare the leading settings and share ranges across studies."],
  matrix:["Compare matrices","Use at least two feature-by-sample tables with matching samples. The first column contains feature IDs."]};
-function show(){const m=$("mode").value; $("source").hidden=["matrix","demo","summary"].includes(m);$("summaryInputs").hidden=m!=="summary";$("directories").required=m==="summary";$("matrix").hidden=m!=="matrix";$("fastq").hidden=!["plan","run"].includes(m);$("da").hidden=!["run","import"].includes(m);
+function show(){const m=$("mode").value; $("source").hidden=["matrix","demo","summary"].includes(m);$("summaryInputs").hidden=m!=="summary";$("directories").required=m==="summary";$("matrix").hidden=m!=="matrix";$("fastq").hidden=!["plan","run"].includes(m);$("da").hidden=!["run","import"].includes(m);$("unitLabel").hidden=$("da").hidden;
  $("folder").required=!$("source").hidden;$("matrices").required=m==="matrix";[$("submit").textContent,$("hint").textContent]=modes[m];$("output").value="probe-"+m+"-"+new Date().toISOString().slice(0,19).replace("T","_").replaceAll(":","");$("error").textContent=""}
 $("baseline").onchange=()=>{$("halves").disabled=$("baseline").checked};
 function request(){const m=$("mode").value;let command="sensitivity",a={output:$("output").value.trim()};
  if(m==="summary"){command="summarize";a.directories=$("directories").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
  else if(m==="demo")command="demo";else if(m==="matrix"){command="benchmark";a.matrices=$("matrices").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
  else{a.inputs=$("folder").value.trim();if(m!=="import"){a.workflows=true;if($("studyName").value.trim())a.dataset_name=$("studyName").value.trim();a.baseline_only=$("baseline").checked;a.plan_only=m==="plan";a.no_workflow_splits=!$("halves").checked;if($("length").value)a.amplicon_length=Number($("length").value);if(["all","five"].includes($("engine").value))Object.assign(a,{dada2:true,vsearch:true,swarm:true,mothur:true,deblur:$("engine").value==="all"});else if($("engine").value)a.only=$("engine").value==="vsearch"?["UNOISE","OTU"]:[$("engine").value]}
- if(!$("da").hidden){for(const k of ["case","control","null_group"])if($(k).value.trim())a[k]=$(k).value.trim();if($("null_splits").value)a.null_splits=Number($("null_splits").value)}}
+ if(!$("da").hidden){if($("unitName").value.trim())a.block_name=$("unitName").value.trim();for(const k of ["case","control","null_group"])if($(k).value.trim())a[k]=$(k).value.trim();if($("null_splits").value)a.null_splits=Number($("null_splits").value)}}
  return {request:{command,arguments:a}}}
 const urls=[];
 async function poll(){

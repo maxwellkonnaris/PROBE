@@ -120,6 +120,11 @@ def register(cmd):
         help="Run only these FASTQ workflows (DADA2, UNOISE, OTU, Swarm, mothur, Deblur).",
     )
     c.add_argument(
+        "--block-name",
+        metavar="NAME",
+        help="Singular name for a sampling unit in the report, e.g. well, site or patient.",
+    )
+    c.add_argument(
         "--dataset-name",
         help="Name this FASTQ study. Match the dataset column in study metadata.",
     )

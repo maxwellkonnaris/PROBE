@@ -1436,7 +1436,7 @@ def report(root, summary, opts, sections):
             summary,
             {},
             [
-                "Each workflow has equal weight. Within a workflow each finished main configuration has equal weight. Biological blocks have equal weight, with samples averaged within blocks.",
+                f"Each workflow has equal weight. Within a workflow each finished main configuration has equal weight. Each {opts.get('block_name', 'sampling unit')} has equal weight after averaging its samples.",
                 "Between compares workflow means. Within averages the workflow variances. Each setting share uses its own workflow variance as denominator. Interactions are the remainder after the individual settings. A dash means zero total spread.",
                 "Shares describe surviving main runs only. Failures can bias them. Uneven grids use symmetric orthogonalization. Confounded settings remain unresolved. Stress runs never enter the primary comparison.",
                 "Matched size is the mean absolute change between otherwise identical settings. Count distance sums absolute differences. Composition uses half their sum on proportions. Split noise is shown in percentage points of total variance, never subtracted. Detection, richness, zeros and findings use half-depth diagnostics.",

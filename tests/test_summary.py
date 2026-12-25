@@ -97,6 +97,80 @@ def test_no_comparison_for_single_sample(tmp_path):
     assert "With one sample" in (out / "report.json").read_text()
 
 
+def well_inputs(src):
+    src.mkdir()
+    dataset = "Synthetic wells"
+    design, counts = [], []
+    seq = "ACGT" * 25
+    features = [seq, seq[:50] + "A" + seq[51:], "G" * 100, "T" * 100]
+    for workflow, key, options in [
+        ("DADA2", "pool", ["independent", "pseudo", "pooled"]),
+        ("OTU", "identity", ["0.97", "0.99"]),
+    ]:
+        for i, option in enumerate(options):
+            for role in ["choice", "half1", "half2"]:
+                run = f"{workflow}-{i}-{role}"
+                design.append(
+                    dict(
+                        dataset=dataset,
+                        run=run,
+                        role=role,
+                        workflow=workflow,
+                        configuration=json.dumps({key: [workflow, option]}),
+                        reason="Illustrative counts",
+                    )
+                )
+                for sample in range(4):
+                    a = [75, 70, 25, 15][sample] - 4 * i - 10 * (workflow == "OTU")
+                    b = 5 * (i + 1) if workflow == "DADA2" else 0
+                    for f, n in zip(features, [a, b, 95 - a - b, 5]):
+                        value = {"choice": n, "half1": n // 2, "half2": n - n // 2}[
+                            role
+                        ]
+                        if value:
+                            counts.append(
+                                dict(run=run, sample=sample, feature=f, count=value)
+                            )
+    tables.write_rows(src / "design.tsv", design)
+    tables.write_rows(src / "counts.tsv", counts)
+    tables.write_rows(
+        src / "blocks.tsv",
+        [dict(dataset=dataset, sample=s, block=s // 2) for s in range(4)],
+    )
+
+
+def test_unit_name_only_changes_wording(tmp_path):
+    src = tmp_path / "inputs"
+    well_inputs(src)
+    original, named = tmp_path / "default", tmp_path / "named"
+    sensitivity.sensitivity(original, src)
+    assert (
+        cli.main(
+            [
+                "sensitivity",
+                "--inputs",
+                str(src),
+                "--block-name",
+                "well",
+                "-o",
+                str(named),
+            ]
+        )
+        == 0
+    )
+    assert (
+        json.loads((named / "report.json").read_text())["settings"]["block_name"]
+        == "well"
+    )
+
+    def outputs(folder):
+        return {p.name: p.read_bytes() for p in folder.glob("*.tsv")}
+
+    assert outputs(original) == outputs(named)
+    with pytest.raises(ValueError, match="--block-name"):
+        sensitivity.sensitivity(tmp_path / "invalid", src, block_name=" ")
+
+
 def instrument_report(folder):
     """Install error listeners before the report starts, then exercise every menu."""
     capture = """
@@ -106,7 +180,7 @@ def instrument_report(folder):
     addEventListener("error",e=>fault(e.message||e.target.src),true);
     addEventListener("unhandledrejection",e=>fault(e.reason));
     </script>"""
-    check = """
+    check = r"""
     <script id="exercise">
     function requirePanel(ok,name){if(!ok)throw Error("Missing "+name)}
     function changeMenu(id,value){
@@ -129,7 +203,24 @@ def instrument_report(folder):
         requirePanel($("panels").textContent.includes("Distribution of variation"),"variation");
         requirePanel($("results").querySelector("svg circle"),"effect figure");
         if(report.summary.studies[d].samples>1){
-          for(const title of ["Mean difference","One setting at a time","Share of assigned reads"])requirePanel($("figure").textContent.includes(title),title);
+          for(const title of ["How different are the results?","What happens if I change only one setting?","Which reads depend on the pipeline?"])requirePanel($("figure").textContent.includes(title),title);
+        }
+        const main=document.querySelector("main").cloneNode(true);
+        main.querySelectorAll("#legendPanel,#details,script").forEach(n=>n.remove());
+        requirePanel(!/mean difference|between blocks|exact sequences/i.test(main.textContent),"plain-language results");
+        requirePanel(!/\bblocks?\b/i.test(document.querySelector("main").textContent),"sampling unit labels");
+        const figure=$("figure").textContent;
+        requirePanel(figure.includes("Every different sequence counted separately"),"sequence heading");
+        if(p.merged_figure?.[d])requirePanel(figure.includes("Near-identical sequences counted as one (97%)"),"merged heading");
+        requirePanel(figure.includes("Each row is a separate comparison. They don't add up to 100."),"setting note");
+        if(report.summary.studies[d].blocked){
+          const name=report.settings.block_name||"sampling unit";
+          for(const phrase of ["Two different "+name+"s","Two samples from the same "+name,"DADA2 pooling: independent, pseudo or pooled"]){
+            requirePanel(figure.includes(phrase),phrase);
+          }
+          requirePanel($("resultLead").textContent.startsWith("Switching workflow changes about "),"workflow sentence");
+          requirePanel($("resultLead").textContent.includes(" of every 100 reads in a sample. Two different "+name+"s differ by about "),"sample sentence");
+          requirePanel($("paragraph").textContent.includes($("resultLead").textContent),"copied wording");
         }
         const ticks=[...$("figure").querySelectorAll(".axisTick")];
         requirePanel(ticks.length>=3&&ticks.every(n=>n.getAttribute("text-anchor")==="middle"),"centered axis ticks");
@@ -176,6 +267,11 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
     )
     demo = tmp_path / "demo"
     example.demo(demo)
+    wells = tmp_path / "wells"
+    well_inputs(wells)
+    default, named = tmp_path / "default", tmp_path / "named"
+    sensitivity.sensitivity(default, wells)
+    sensitivity.sensitivity(named, wells, block_name="well")
     ungrouped = make(tmp_path, "ungrouped")
     a = make(tmp_path, "single", n=1)
     b = make(tmp_path, "groups", grouped=True)
@@ -202,6 +298,8 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
                 "Pipeline / sample variance",
             ],
         ),
+        (default, ["Two different sampling units", "2 independent sampling units"]),
+        (named, ["Two different wells", "2 independent wells"]),
         (ungrouped, ["No groups supplied", "Findings were not tested"]),
         (a, ["With one sample", "Unavailable"]),
         (b, ["Findings were not tested", "--case NAME"]),

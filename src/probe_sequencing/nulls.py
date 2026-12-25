@@ -20,9 +20,13 @@ NOTE = (
     "at a 5% BH cutoff about 5% of splits or fewer should produce any finding. "
     "0% does not show that a pipeline can detect real differences. "
     "Splits overlap, so this is a diagnostic, not an exact error rate. Percentages and means "
-    "use successful tests only. A blank means no successful tests. Blocks constrain assignment, "
-    "but the unpaired fit does not model within-block correlation."
+    "use successful tests only. A blank means no successful tests. Samples from the same sampling unit "
+    "stay together, but the test treats samples as independent."
 )
+
+
+def note(options):
+    return NOTE.replace("sampling unit", options.get("block_name", "sampling unit"))
 
 
 def splits(samples, blocks, requested, seed):
@@ -332,12 +336,14 @@ def evaluate(design, status, matrices, blocks, labels, options):
     return dict(out)
 
 
-def saved(root, output, requested, group, threads=1):
+def saved(root, output, requested, group, threads=1, block_name=None):
     reports.verify(root)
     lock = pipelines.check_products(root)
     opts = dict(
         lock["options"], null_splits=requested, null_group=group, threads=threads
     )
+    if block_name:
+        opts["block_name"] = block_name
     if "counts.tsv" not in lock["products"] or "run_status.tsv" not in lock["products"]:
         raise ValueError("This report has no saved final counts to test.")
     if opts.get("workflows") and "taxon_profiles.tsv" not in lock["products"]:
@@ -377,6 +383,6 @@ def saved(root, output, requested, group, threads=1):
             "Random split check",
             dict(requested=requested, group=group or "All samples"),
             {"null_splits": results.pop("null_splits"), **results},
-            [r["message"] for r in plans] + [NOTE],
+            [r["message"] for r in plans] + [note(opts)],
             dict(**opts, aldex=env, counts_sha256=lock["products"]["counts.tsv"]),
         )

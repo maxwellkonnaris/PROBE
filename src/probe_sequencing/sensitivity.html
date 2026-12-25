@@ -996,7 +996,7 @@
             "Outcome",
             "Measure",
             "Sample",
-            "Block",
+            pretty(o.block_name || "sampling unit"),
             ...cols.map((c) => c.run + " " + c.tool + " " + c.setting),
             "Method gap",
             "Across",
@@ -1144,7 +1144,7 @@
         row.backgrounds +
         " eligible backgrounds · " +
         (row.units === ""
-          ? "eligible samples or blocks vary by background"
+          ? "eligible samples or their assignments vary by background"
           : num(row.units) + " independent units") +
         " · " +
         row.excluded_samples +

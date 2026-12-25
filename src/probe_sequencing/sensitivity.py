@@ -702,6 +702,7 @@ def sensitivity(
     null_group=None,
     only=None,
     dataset_name=None,
+    block_name=None,
 ):
     limit = reads_per_sample
     reads_per_sample = 5000 if limit is None else limit
@@ -762,6 +763,10 @@ def sensitivity(
         not folder.is_dir() or Path(output).resolve().is_relative_to(folder)
     ):
         raise ValueError("Use a dedicated input directory and save results outside it")
+    if block_name is not None:
+        if not block_name.strip() or any(c in block_name for c in "\r\n\t"):
+            raise ValueError("Use a nonempty, single-line --block-name.")
+        opts["block_name"] = block_name.strip()
     if null_group is not None and not null_splits:
         raise ValueError("--null-group requires --null-splits")
     if null_splits is not None:
@@ -782,7 +787,9 @@ def sensitivity(
                 raise ValueError(
                     "Saved reports reuse the original analysis. Omit --case and --control for a standalone null check."
                 )
-            return nulls.saved(folder, output, null_splits, null_group, threads)
+            return nulls.saved(
+                folder, output, null_splits, null_group, threads, opts.get("block_name")
+            )
         if bool(folder and (folder / "groups.tsv").exists()) != bool(null_group):
             raise ValueError(
                 "Supply --null-group NAME exactly when groups.tsv is present."
@@ -1070,7 +1077,9 @@ def sensitivity(
             for cols in matrices.get(r["run"], {}).values()
             for s in cols
         ):
-            raise ValueError("Missing block for one or more samples")
+            raise ValueError(
+                f"Missing {opts.get('block_name', 'sampling unit')} for one or more samples"
+            )
         status, samples, accuracy = output_rows(design, matrices, errors, truth)
         depths = {r["sample"]: r["available"] / r["analyzed"] for r in inventory}
         result = (
@@ -1288,7 +1297,7 @@ def sensitivity(
         )
         if null_splits:
             owners = {r["run"]: r["dataset"] for r in design}
-            summary["null_note"] = nulls.NOTE
+            summary["null_note"] = nulls.note(opts)
             summary["null_plan"] = {
                 r["dataset"]: r["message"] for r in sections["null_plan"]
             }
@@ -1401,10 +1410,10 @@ def sensitivity(
         notes = [
             "Verdicts count backgrounds whose spread exceeds their own split and rerun references. Each assessed background counts once. Backgrounds reuse samples and are not independent replications.",
             "The bars describe variation over the tested choices. Each method has equal weight and its settings divide that weight equally. Differences also depend on the range and stringency of those settings.",
-            "A background holds other processing choices fixed. Method means average the settings in that background. The outcome tables show observed sample totals and averages before block weighting.",
+            f"A background holds other processing choices fixed. Method means average the settings in that background. The outcome tables show observed sample totals and averages before weighting by {opts.get('block_name', 'sampling unit')}.",
             "A missing split control means no sampling-noise estimate. Reruns describe repeatability only. Split differences in counts and proportions are scaled to full depth assuming independent sampling. Richness remains a half-depth diagnostic.",
             "Intervals require six or more independent units with the same unit set across backgrounds. Noise comparisons are descriptive, not formal tests or evidence of equivalence.",
-            "Each sample contributes equally unless a block table groups repeated measures. Intervals resample independent units and hold backgrounds fixed.",
+            f"Each sample contributes equally unless repeated measures are grouped by {opts.get('block_name', 'sampling unit')}. Intervals resample independent units and hold backgrounds fixed.",
             "Empty samples contribute to depth and richness. Their proportions are undefined. Failed sweeps are listed separately. An unavailable floor is not zero.",
             "The pilot compares observed sequence identities unless a mapping is provided. Different trimmed lengths can create different features. Sensitivity alone cannot identify the most accurate choice.",
         ]
