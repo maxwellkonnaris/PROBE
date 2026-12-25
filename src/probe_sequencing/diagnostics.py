@@ -401,3 +401,109 @@ def mock_checks(folder, root, design):
     if set(references) - samples:
         raise ValueError("Unknown mock sample in mocks.tsv")
     return rows
+
+
+def mock_scores(folder, root, design, status):
+    """Score prespecified, strand-oriented mock regions on matched main configurations."""
+    from . import joint
+
+    expected = defaultdict(Counter)
+    seen = set()
+    for r in tables.rows(
+        folder / "mock_expected.tsv",
+        ["sample", "reference_id", "region", "relative_abundance"],
+    ):
+        s, key = r["sample"], r["reference_id"]
+        region = r["region"].upper()
+        value = float(r["relative_abundance"])
+        if (
+            not s
+            or not key
+            or (s, key) in seen
+            or not 0 <= value <= 1
+            or not region
+            or set(region) - set("ACGT")
+        ):
+            raise ValueError(
+                "Check mock reference IDs, ACGT regions and expected fractions in mock_expected.tsv."
+            )
+        seen.add((s, key))
+        expected[s][region] += value
+    if not expected or any(
+        not math.isclose(sum(x.values()), 1, abs_tol=1e-8) for x in expected.values()
+    ):
+        raise ValueError(
+            "Expected relative abundances must sum to one per mock sample."
+        )
+    finished = {r["run"] for r in status if r["status"] == "finished"}
+    configs = joint.normalize(design, folder)
+    by = defaultdict(list)
+    for r in design:
+        if r["role"] == "choice" and r["run"] in finished:
+            by[r["dataset"], r["workflow"]].append(r["run"])
+    observed = defaultdict(Counter)
+    samples = set()
+    for r in tables.rows(root / "native_counts.tsv"):
+        s, feature = r["sample"], r["feature"]
+        samples.add(s)
+        if (
+            s not in expected
+            or r["run"] not in finished
+            or r.get("stage", "final") != "final"
+            or feature == "Lost"
+        ):
+            continue
+        hits = (
+            [region for region in expected[s] if region in feature.upper()]
+            if feature != "Unassigned"
+            else []
+        )
+        observed[r["run"], s][hits[0] if len(hits) == 1 else ""] += float(r["count"])
+    if expected.keys() - samples:
+        raise ValueError("Unknown sample in mock_expected.tsv")
+    scores, options = [], []
+    for (d, w), runs in by.items():
+        grid = [configs[i] for i in runs]
+        for s, truth in expected.items():
+            values = {}
+            for i, run in enumerate(runs):
+                x = observed[run, s]
+                depth = sum(x.values())
+                if not depth:
+                    continue
+                score = (
+                    sum(abs(x[f] / depth - truth[f]) for f in x.keys() | truth.keys())
+                    / 2
+                )
+                values[i] = score
+                scores.append(
+                    dict(
+                        dataset=d,
+                        workflow=w,
+                        sample=s,
+                        run=run,
+                        regions=len(truth),
+                        reads=depth,
+                        unmatched=x[""],
+                        distance=score,
+                    )
+                )
+            pairs = defaultdict(list)
+            for step, a, b in joint.contrasts(grid):
+                if a in values and b in values:
+                    for i in (a, b):
+                        pairs[step, grid[i][step]].append(values[i])
+            for (step, (method, option)), vals in sorted(pairs.items()):
+                options.append(
+                    dict(
+                        dataset=d,
+                        workflow=w,
+                        sample=s,
+                        setting=step,
+                        method=method,
+                        option=option,
+                        matched_pairs=len(vals),
+                        mean_distance=math.fsum(vals) / len(vals),
+                    )
+                )
+    return dict(mock_distances=scores, mock_settings=options)

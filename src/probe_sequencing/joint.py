@@ -1266,6 +1266,8 @@ def report(root, summary, opts, sections):
         elif name in (
             "feature_losses",
             "mock_accuracy",
+            "mock_distances",
+            "mock_settings",
             "matching_audit",
             "effect_bounds",
             "matched_pairs",

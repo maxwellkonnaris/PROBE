@@ -1165,6 +1165,8 @@ def sensitivity(
                 sections["mock_accuracy"] = diagnostics.mock_checks(
                     folder, root, design
                 )
+                if (folder / "mock_expected.tsv").is_file():
+                    sections.update(diagnostics.mock_scores(folder, root, design, status))
         if samples:
             sections["counts"] = long_rows(matrices)
         sections["effects"] = result["step_impact"]

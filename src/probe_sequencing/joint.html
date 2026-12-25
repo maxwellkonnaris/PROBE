@@ -242,7 +242,7 @@ function workflowView(d,pick,reset){
  const w=control.value,scope=rows.filter(r=>r.workflow===w).sort((a,b)=>b.variance-a.variance);
  const size=pick("workflow_distances");
  const max=size.sort((a,b)=>m==="composition"?b.composition_moved_pct-a.composition_moved_pct:b.mean_absolute_count_sum-a.mean_absolute_count_sum)[0];
- const depth=report.summary.studies[d]?.depth;
+ const depth=report.summary.studies?.[d]?.depth;
  const readScale=x=>decimal(x)+(depth?" reads per sample against about "+Math.round(depth).toLocaleString("en-US")+" assigned reads per sample":" reads per sample");
  let lead="The planned comparison is unavailable.";
  if(scope.length){
@@ -302,6 +302,8 @@ function workflowView(d,pick,reset){
    panel("ALDEx3 tests","Skipped tests remain unavailable.","conclusion_runs",pick("conclusion_runs"))
  }
  panel("Where did reads leave the workflow?","Assignment can draw on merged reads before filtering. Check input stage for its denominator.","step_reads",pick("retention"));
+ panel("Which options recovered the mock composition?","Mean total variation distance across matched pairs. Zero is an exact match. Unmatched reads count as error. Only finished main pipelines with the other settings held fixed contribute.","mock_settings",pick("mock_settings"));
+ panel("Mock composition by pipeline","Distances use declared regions, combining identical references. Unassigned and ambiguous reads enter the unmatched category.","mock_distances",pick("mock_distances"));
  panel("How well did the mock match?","Exact same-strand occurrences in the supplied mock references. An unmatched sequence may reflect coverage or orientation.","mock_accuracy",pick("mock_accuracy"));
  panel("Does feature matching change overlap?","Shared features occur in every finished main run. The 97% comparison uses an ungapped common window. Select the genus dataset for classified results.","matching_audit",pick("matching_audit"));
  panel("How wide is the range of tested effects?","Select a feature for its ALDEx3 specification curve. See specifications.tsv for every tested configuration.","effect_bounds",pick("effect_bounds"));
@@ -325,9 +327,9 @@ function render(reset){
    $("randomNote").textContent=report.summary.null_plan[d]+" "+report.summary.null_note;
    table($("randomTable"),["Pipeline","Splits","Any finding","Percent","Mean findings","Failed"],randomRows.map(r=>[r.run,r.splits,r.splits_with_a_finding,r.percent===""?"Unavailable":r.percent.toFixed(1)+"%",r.mean_false_findings===""?"Unavailable":r.mean_false_findings.toFixed(2),r.failed_tests]));
  }
- $("study").textContent=report.summary.studies[d]?.text||"No finished main runs for this dataset.";
- $("sourceNote").textContent=report.summary.taxon_headlines[d]?"Sampled counts also vary with sampling depth. See taxon_sources.tsv for all taxa. Ratios are undefined when sample variance is zero.":"";
- $("sources").textContent=report.summary.taxon_headlines[d]||"";
+ $("study").textContent=report.summary.studies?.[d]?.text||"No finished main runs for this dataset.";
+ $("sourceNote").textContent=report.summary.taxon_headlines?.[d]?"Sampled counts also vary with sampling depth. See taxon_sources.tsv for all taxa. Ratios are undefined when sample variance is zero.":"";
+ $("sources").textContent=report.summary.taxon_headlines?.[d]||"";
  if(report.settings.workflows){$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
  const grid=pick("grid")[0],summary=pick("joint_summary");
  if(reset)$("metric").replaceChildren(...summary.map(r=>new Option(outcomes[r.outcome],r.outcome)));

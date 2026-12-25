@@ -72,3 +72,50 @@ def test_single_sample_group_guidance():
     assert (
         "one sample" in scope["text"] and "--case NAME --control NAME" in scope["text"]
     )
+
+
+def test_grouped_mock_scores_by_matched_setting(tmp_path):
+    import json
+
+    from probe_sequencing import sensitivity
+
+    src = tmp_path / "src"
+    src.mkdir()
+    a, b = "A" * 24, "C" * 24
+    tables.write_rows(
+        src / "mock_expected.tsv",
+        [
+            dict(sample="m", reference_id=i, region=f, relative_abundance=v)
+            for i, (f, v) in enumerate([(a, 0.3), (a, 0.2), (b, 0.5)])
+        ],
+    )
+    design, counts = [], []
+    for i, (k, p) in enumerate([(1, 1), (1, 2), (2, 1), (2, 2), (3, 1)]):
+        design.append(
+            dict(
+                dataset="d",
+                workflow="w",
+                run=i,
+                configuration=json.dumps({"cut": ["w", k], "pool": ["w", p]}),
+                role="stress" if i == 4 else "choice",
+                reason="synthetic",
+            )
+        )
+        if i == 3:
+            continue
+        for f, n in [(a, 50 - 10 * i), (b, 50), ("G" * 24, 10 * i), ("Lost", 30)]:
+            counts.append(dict(run=i, sample="m", feature=f, count=n))
+    tables.write_rows(src / "design.tsv", design)
+    tables.write_rows(src / "counts.tsv", counts)
+    dest = tmp_path / "out"
+    sensitivity.sensitivity(dest, src)
+    rows = list(tables.rows(dest / "mock_distances.tsv"))
+    assert all(r["regions"] == "2" and float(r["reads"]) == 100 for r in rows)
+    assert [float(r["distance"]) for r in rows] == pytest.approx([0, 0.1, 0.2])
+    means = {
+        (r["setting"], r["option"]): float(r["mean_distance"])
+        for r in tables.rows(dest / "mock_settings.tsv")
+    }
+    assert means == pytest.approx(
+        {("cut", "1"): 0, ("cut", "2"): 0.2, ("pool", "1"): 0, ("pool", "2"): 0.1}
+    )
