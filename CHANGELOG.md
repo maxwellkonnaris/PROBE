@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.0.dev2 (unreleased)
+
+* Compare processing with differences among samples and explain study design in each report.
+* Check random within-group splits on saved counts with ALDEx3.
+* Summarize setting shares across verified reports and score matched choices against expected mock compositions.
+
 ## 0.2.0.dev1 (unreleased)
 
 * Use a shared reference across full and split runs, warn on small references and show count and relative-abundance ranges.

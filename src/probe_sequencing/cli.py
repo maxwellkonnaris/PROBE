@@ -149,10 +149,14 @@ def register(cmd):
         help="Omit complementary half runs to reduce workflow runtime. No noise estimate will be reported.",
     )
     c.add_argument(
-        "--null-splits", type=positive,
+        "--null-splits",
+        type=positive,
         help="Check random partitions with ALDEx3 (suggest 100). Use --inputs with a finished report to reuse counts.",
     )
-    c.add_argument("--null-group", help="Use only this group for random splits. Required with groups.tsv.")
+    c.add_argument(
+        "--null-group",
+        help="Use only this group for random splits. Required with groups.tsv.",
+    )
     c.add_argument(
         "--finding-draws",
         type=positive,
@@ -312,8 +316,14 @@ def parser():
     )
     out(c)
     register(cmd)
-    c = cmd("summarize", "Compare setting shares across verified workflow reports.", "out1 out2 out3 -o summary")
-    c.add_argument("directories", nargs="+", type=Path, help="Finished workflow report directories")
+    c = cmd(
+        "summarize",
+        "Compare setting shares across verified workflow reports.",
+        "out1 out2 out3 -o summary",
+    )
+    c.add_argument(
+        "directories", nargs="+", type=Path, help="Finished workflow report directories"
+    )
     out(c)
     c = cmd(
         "replay",

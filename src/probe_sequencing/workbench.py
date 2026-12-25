@@ -33,7 +33,7 @@ def local(root, value):
 def prepare(root, spec, allow_transfer=False):
     parser = cli.parser()
     args = automation.prepare(parser, spec, allow_transfer)
-    if args.command not in ("sensitivity", "benchmark", "demo"):
+    if args.command not in ("sensitivity", "benchmark", "demo", "summarize"):
         raise ValueError("Run this command from the terminal")
     schema = automation.catalog(parser, args.command)["tools"][0]["inputSchema"]
     for key, field in schema["properties"].items():

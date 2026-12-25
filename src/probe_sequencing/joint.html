@@ -19,13 +19,13 @@ h1{margin:0}#overview{margin:0;max-height:none}#overview .track{min-width:65px;f
 <main>
 <section class="intro">
 <div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label><label id="workflowLabel" style="display:none">Breakdown<select id="workflow"></select></label></div>
-<div id="randomCheck" hidden><h3>Random split check</h3><p id="randomNote"></p><div class="wrap" id="randomTable"></div></div>
 <p id="study"></p>
 <p id="sources" class="kicker" style="text-transform:none;font-size:16px"></p>
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
 <p class="small" id="sourceNote"></p>
 <p id="scope" class="small"></p></section>
 <section class="overview"><div id="overview" class="wrap"></div></section>
+<details id="randomCheck" hidden><summary>Random split check</summary><p id="randomNote"></p><div class="wrap" id="randomTable"></div></details>
 <section id="explorer"><h2>Follow a taxon or feature</h2>
 <label>Search<input id="search" type="search" placeholder="Name or sequence ID"></label>
 <label>Feature<select id="feature"></select></label>
@@ -243,7 +243,7 @@ function workflowView(d,pick,reset){
  const size=pick("workflow_distances");
  const max=size.sort((a,b)=>m==="composition"?b.composition_moved_pct-a.composition_moved_pct:b.mean_absolute_count_sum-a.mean_absolute_count_sum)[0];
  const depth=report.summary.studies?.[d]?.depth;
- const readScale=x=>decimal(x)+(depth?" reads per sample against about "+Math.round(depth).toLocaleString("en-US")+" assigned reads per sample":" reads per sample");
+ const readScale=x=>decimal(x)+(depth?" reads against about "+Math.round(depth).toLocaleString("en-US")+" assigned reads per sample":" reads per sample");
  let lead="The planned comparison is unavailable.";
  if(scope.length){
    if(!scope[0].total)lead="No variation in "+outcomes[m]+" for this selection.";

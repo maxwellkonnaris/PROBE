@@ -16,15 +16,17 @@ button,a.action{display:inline-block;cursor:pointer;border:0;font:inherit;font-w
 <p>Compare the same samples across workflows. Inspect counts, relative abundance and features that disappear.</p>
 <small id="workspace"></small>
 <div class="grid"><form id="form"><h2>New comparison</h2>
-<label>Start with<select id="mode"><option value="demo">Example · two synthetic workflows</option><option value="plan">FASTQ · review a workflow plan</option><option value="run">FASTQ · run complete workflows</option><option value="import">Existing runs · design and counts</option><option value="matrix">Count matrices · compare methods</option></select></label>
+<label>Start with<select id="mode"><option value="demo">Example · two synthetic workflows</option><option value="plan">FASTQ · review a workflow plan</option><option value="run">FASTQ · run complete workflows</option><option value="import">Existing runs · design and counts</option><option value="summary">Finished studies · compare settings</option><option value="matrix">Count matrices · compare methods</option></select></label>
 <div id="hint"></div>
 <div id="source" hidden><label>Input folder<input id="folder" placeholder="reads"></label><small>Enter a path relative to your workspace or choose a folder below.</small><div id="files"></div></div>
 <div id="fastq" hidden><label>Longest primer-free insert in bases<input id="length" type="number" min="1" placeholder="Required for paired reads"></label>
 <label>Workflows<select id="engine"><option value="">DADA2 and VSEARCH</option><option value="dada2">DADA2 only</option><option value="vsearch">VSEARCH only</option><option value="swarm">Swarm only</option><option value="mothur">mothur only</option><option value="deblur">QIIME 2 Deblur · validation only</option><option value="five">DADA2, VSEARCH, Swarm and mothur</option><option value="all">Five workflows + Deblur validation</option></select></label>
 <label><input id="baseline" type="checkbox"> Baselines only, without splits or stress tests</label>
 <label><input id="halves" type="checkbox" checked> Include complementary split controls</label></div>
+<div id="summaryInputs" hidden><label>Finished report folders, one path per line<textarea id="directories" rows="4" placeholder="out1&#10;out2&#10;out3"></textarea></label></div>
 <div id="matrix" hidden><label>Matrix files, one path per line<textarea id="matrices" rows="3" placeholder="counts/first.tsv&#10;counts/second.tsv"></textarea></label></div>
-<details id="da" hidden><summary>Test findings with ALDEx3</summary><p>Requires a matching groups.tsv and local R with ALDEx3. Leave both fields blank for counts only.</p><label>Case group<input id="case"></label><label>Control group<input id="control"></label></details>
+<details id="da" hidden><summary>Test findings with ALDEx3</summary><p>A case-control contrast requires groups.tsv. Leave both fields blank to skip it. Statistical checks require local R with ALDEx3.</p><label>Case group<input id="case"></label><label>Control group<input id="control"></label>
+<label>Random splits (optional)<input type="number" min="1" id="null_splits" placeholder="100"></label><label>One group for splits (required with groups.tsv)<input id="null_group"></label><small>To reuse final counts, choose Existing runs and enter a finished report folder. Leave the contrast blank.</small></details>
 <label>New output folder<input id="output" required></label>
 <small>Existing results are preserved. Choose a folder outside your inputs.</small>
 <button id="submit">Run example</button><p id="error" role="alert"></p></form>
@@ -42,14 +44,16 @@ const modes={
  plan:["Review plan","Scan FASTQ files (primers.tsv enables Cutadapt) and review proposed settings and run counts before execution."],
  run:["Run workflows","Run all selected configurations at full depth. Review a plan first. This can take hours and needs the selected tools installed."],
  import:["Compare runs","Choose a directory containing design.tsv and counts.tsv. Include run_status.tsv for failed runs."],
+ summary:["Summarize studies","Verify reports and compare the leading settings and share ranges across studies."],
  matrix:["Compare matrices","Use at least two feature-by-sample tables with matching samples. The first column contains feature IDs."]};
-function show(){const m=$("mode").value; $("source").hidden=["matrix","demo"].includes(m);$("matrix").hidden=m!=="matrix";$("fastq").hidden=!["plan","run"].includes(m);$("da").hidden=!["run","import"].includes(m);
+function show(){const m=$("mode").value; $("source").hidden=["matrix","demo","summary"].includes(m);$("summaryInputs").hidden=m!=="summary";$("directories").required=m==="summary";$("matrix").hidden=m!=="matrix";$("fastq").hidden=!["plan","run"].includes(m);$("da").hidden=!["run","import"].includes(m);
  $("folder").required=!$("source").hidden;$("matrices").required=m==="matrix";[$("submit").textContent,$("hint").textContent]=modes[m];$("output").value="probe-"+m+"-"+new Date().toISOString().slice(0,19).replace("T","_").replaceAll(":","");$("error").textContent=""}
 $("baseline").onchange=()=>{$("halves").disabled=$("baseline").checked};
 function request(){const m=$("mode").value;let command="sensitivity",a={output:$("output").value.trim()};
- if(m==="demo")command="demo";else if(m==="matrix"){command="benchmark";a.matrices=$("matrices").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
+ if(m==="summary"){command="summarize";a.directories=$("directories").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
+ else if(m==="demo")command="demo";else if(m==="matrix"){command="benchmark";a.matrices=$("matrices").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
  else{a.inputs=$("folder").value.trim();if(m!=="import"){a.workflows=true;a.baseline_only=$("baseline").checked;a.plan_only=m==="plan";a.no_workflow_splits=!$("halves").checked;if($("length").value)a.amplicon_length=Number($("length").value);if(["all","five"].includes($("engine").value))Object.assign(a,{dada2:true,vsearch:true,swarm:true,mothur:true,deblur:$("engine").value==="all"});else if($("engine").value)a[$("engine").value]=true}
- if(!$("da").hidden)for(const k of ["case","control"])if($(k).value.trim())a[k]=$(k).value.trim()}
+ if(!$("da").hidden){for(const k of ["case","control","null_group"])if($(k).value.trim())a[k]=$(k).value.trim();if($("null_splits").value)a.null_splits=Number($("null_splits").value)}}
  return {request:{command,arguments:a}}}
 const urls=[];
 async function poll(){
@@ -60,6 +64,7 @@ async function poll(){
  let detail=j.result?.error?.message||j.state;
  if(s?.pipelines)detail=s.pipelines+" configurations · "+s.runs+" total runs · "+(s.failed+s.empty)+" failed or empty";
  else if(s?.libraries)detail=s.libraries+" libraries · "+s.runs+" planned runs";
+ else if(s?.reports)detail=s.datasets+" distinct datasets · "+s.reports+" verified reports";
  else if(s?.methods)detail=s.methods+" methods · "+s.samples+" samples";
  row.append(el("strong",j.request.arguments.output),el("small",detail));$("jobs").append(row);
  if(j.files?.includes("report.html")){const a=el("a","Open report ↗");a.className="action";a.target="_blank";a.rel="noopener";a.href="#";a.onclick=async e=>{if(a.getAttribute("href")!=="#")return;e.preventDefault();const w=window.open("about:blank","_blank");if(w)w.opener=null;const data=await api("export?id="+j.id+"&name=report.html",null,true);a.href=URL.createObjectURL(new Blob([data],{type:"text/html"}));urls.push(a.href);if(w)w.location.replace(a.href);else a.textContent="Report ready · click to open"};row.append(a)}

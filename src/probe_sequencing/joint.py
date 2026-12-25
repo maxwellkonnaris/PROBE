@@ -1233,7 +1233,8 @@ def report(root, summary, opts, sections):
     detail["taxa"], detail["finding_counts"] = report_profiles(sections)
     selected = {d: {f for f, _ in items} for d, items in detail["taxa"].items()}
     detail["sources"] = [
-        r for r in sections.get("taxon_sources", [])
+        r
+        for r in sections.get("taxon_sources", [])
         if r["feature"] in selected.get(r["dataset"], ())
     ]
     previews = []

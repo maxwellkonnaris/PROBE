@@ -765,14 +765,26 @@ def sensitivity(
     if null_splits is not None:
         from . import nulls
 
-        if null_splits < 1 or plan_only or not 2 <= da_draws <= 100000 or not math.isfinite(gamma) or gamma < 0:
-            raise ValueError("Use positive --null-splits with valid ALDEx3 settings outside plan mode.")
+        if (
+            null_splits < 1
+            or plan_only
+            or not 2 <= da_draws <= 100000
+            or not math.isfinite(gamma)
+            or gamma < 0
+        ):
+            raise ValueError(
+                "Use positive --null-splits with valid ALDEx3 settings outside plan mode."
+            )
         if folder and (folder / "run.lock.json").exists():
             if case or control:
-                raise ValueError("Saved reports reuse the original analysis. Omit --case and --control for a standalone null check.")
+                raise ValueError(
+                    "Saved reports reuse the original analysis. Omit --case and --control for a standalone null check."
+                )
             return nulls.saved(folder, output, null_splits, null_group)
         if bool(folder and (folder / "groups.tsv").exists()) != bool(null_group):
-            raise ValueError("Supply --null-group NAME exactly when groups.tsv is present.")
+            raise ValueError(
+                "Supply --null-group NAME exactly when groups.tsv is present."
+            )
         opts.update(null_splits=null_splits, null_group=null_group)
     source = {"inputs": folder} if folder else {}
     hashes = pipelines.inventory(source)
@@ -1084,14 +1096,20 @@ def sensitivity(
         )
         from . import study
 
-        sections["taxon_sources"] = list(study.sources(design, status, matrices, blocks, depth_only))
+        sections["taxon_sources"] = list(
+            study.sources(design, status, matrices, blocks, depth_only)
+        )
         sections.update(extra_tables)
         sections["study_groups"] = [
-            {k:r[k] for k in ("dataset","sample","group")}
+            {k: r[k] for k in ("dataset", "sample", "group")}
             for r in records(folder, "groups.tsv", "dataset sample group")
         ]
         if null_splits:
-            sections.update(nulls.evaluate(design, status, matrices, blocks, sections["study_groups"], opts))
+            sections.update(
+                nulls.evaluate(
+                    design, status, matrices, blocks, sections["study_groups"], opts
+                )
+            )
         if case:
             from . import stability
 
@@ -1166,7 +1184,9 @@ def sensitivity(
                     folder, root, design
                 )
                 if (folder / "mock_expected.tsv").is_file():
-                    sections.update(diagnostics.mock_scores(folder, root, design, status))
+                    sections.update(
+                        diagnostics.mock_scores(folder, root, design, status)
+                    )
         if samples:
             sections["counts"] = long_rows(matrices)
         sections["effects"] = result["step_impact"]
@@ -1190,7 +1210,13 @@ def sensitivity(
         with tables.output(root / "run.lock.json") as f:
             json.dump(lock, f, indent=2, allow_nan=False)
         summary = dict(
-            studies=study.describe(sections, bool(folder and (folder / "groups.tsv").is_file()), case, control),
+            studies=study.describe(
+                sections,
+                bool(folder and (folder / "groups.tsv").is_file()),
+                case,
+                control,
+                blocks,
+            ),
             taxon_headlines=study.headlines(sections["taxon_sources"]),
             runs=len(design),
             failed=sum(x["status"] == "failed" for x in status),
@@ -1204,10 +1230,14 @@ def sensitivity(
             else "FASTQ",
         )
         if null_splits:
-            owners = {r["run"]:r["dataset"] for r in design}
+            owners = {r["run"]: r["dataset"] for r in design}
             summary["null_note"] = nulls.NOTE
-            summary["null_plan"] = {r["dataset"]:r["message"] for r in sections["null_plan"]}
-            summary["null_results"] = [dict(dataset=owners[r["run"]], **r) for r in sections["null_splits"]]
+            summary["null_plan"] = {
+                r["dataset"]: r["message"] for r in sections["null_plan"]
+            }
+            summary["null_results"] = [
+                dict(dataset=owners[r["run"]], **r) for r in sections["null_splits"]
+            ]
         failed = summary["empty"] + summary["failed"]
         warnings = []
         for d in sorted(depth_only):

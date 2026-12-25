@@ -95,3 +95,77 @@ def test_no_comparison_for_single_sample(tmp_path):
     out = make(tmp_path, "single", n=1)
     assert not (out / "taxon_sources.tsv").exists()
     assert "With one sample" in (out / "report.json").read_text()
+
+
+def test_study_views_in_browser(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+
+    from probe_sequencing import aldex, example, workbench
+
+    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome:
+        pytest.skip("Chrome or Chromium required for rendered reports")
+    monkeypatch.setattr(aldex, "runtime", lambda: {})
+    monkeypatch.setattr(
+        aldex,
+        "compare",
+        lambda features, *args: (
+            [dict(feature=f, mean_log2_effect=0, p_adj_bh=1) for f in features],
+            {},
+            [],
+        ),
+    )
+    demo = tmp_path / "demo"
+    example.demo(demo)
+    a = make(tmp_path, "single", n=1)
+    b = make(tmp_path, "groups", grouped=True)
+    c = make(tmp_path, "tested", grouped=True, contrast=True)
+    dest = tmp_path / "summary"
+    job = workbench.prepare(
+        tmp_path,
+        dict(
+            command="summarize",
+            arguments=dict(
+                directories=["single", "groups", "tested"], output="summary"
+            ),
+        ),
+    )
+    cli.dispatch(job)
+    for folder, phrases in [
+        (
+            demo,
+            [
+                "We processed the same 6 samples 8 ways, using 2 workflows.",
+                "No groups supplied",
+                "Settings matter more",
+                "Expected from chance",
+                "Processing / sample variance",
+            ],
+        ),
+        (a, ["With one sample", "Unavailable"]),
+        (b, ["Findings were not tested", "--case NAME"]),
+        (c, ["ALDEx3 tested a versus b in 4 of 4", "For 2 of 3 taxa"]),
+        (dest, ["Cut length was the top DADA2", "3 of 3 datasets", "Setting ranges"]),
+    ]:
+        dom = (
+            subprocess.run(
+                [
+                    chrome,
+                    "--headless",
+                    "--disable-gpu",
+                    "--disable-background-networking",
+                    f"--user-data-dir={tmp_path / 'profile'}",
+                    "--dump-dom",
+                    (folder / "report.html").as_uri()
+                    + ("#dataset=Synthetic&taxon=Maple" if folder == demo else ""),
+                ],
+                capture_output=True,
+                check=True,
+                timeout=45,
+            )
+            .stdout.decode()
+            .split("<script>")[0]
+        )
+        for phrase in phrases:
+            assert phrase in dom, (folder.name, phrase)

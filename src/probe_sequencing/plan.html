@@ -18,7 +18,10 @@ for(const s of r.sections){
  const b=add($("#tabs"),"button",label(s.name)+" · "+s.total);
  b.onclick=()=>{for(const t of $("#tabs").children)t.setAttribute("aria-pressed",String(t===b));
  const table=$("table");table.replaceChildren();const keys=Object.keys(s.rows[0]||{}),head=add(table,"tr","");for(const k of keys)add(head,"th",label(k));
- for(const rec of s.rows){const row=add(table,"tr","");for(const k of keys)add(row,"td",rec[k])}
+ for(const rec of s.rows){const row=add(table,"tr","");for(const k of keys){
+   const v=rec[k],fmt=r.kind==="summary"||r.kind==="null-check";
+   add(row,"td",!fmt?v:v===""?"Unavailable":k.endsWith("_pct")||k==="percent"?Number(v).toLocaleString("en-US",{maximumFractionDigits:2})+"%":k==="mean_false_findings"?Number(v).toFixed(2):v)
+ }}
  $("small").textContent="Showing "+s.rows.length+" of "+s.total+" rows. See "+s.name+".tsv for the full table."}
 }$("#tabs button")?.click()
 </script></html>

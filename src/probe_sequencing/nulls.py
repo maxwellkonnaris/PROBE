@@ -124,7 +124,7 @@ def evaluate(design, status, matrices, blocks, labels, options):
     out = defaultdict(list)
     for d, (rows, plan) in plans.items():
         count = len(plan)
-        message = f"{d} · {count} distinct splits × {len(rows)} main pipelines."
+        message = f"{d} · {group or 'All samples'} · {count} distinct splits × {len(rows)} main pipelines."
         if count < requested:
             message += (
                 f" Only {count} of {requested} requested splits exist. All were used."
@@ -142,22 +142,26 @@ def evaluate(design, status, matrices, blocks, labels, options):
             run = row["run"]
             data = matrices[run]["final"]
             hits = []
+            previous_names = None
             for i, assignment in enumerate(plan, 1):
                 names = list(assignment)
-                features = sorted(
-                    {
-                        f
-                        for s in names
-                        for f, v in data[s].items()
-                        if v and f not in spread.RESERVED
-                    }
-                )
-                values = tuple(
-                    tuple(data[s].get(f, 0) for s in names) for f in features
-                )
-                if any(not float(v).is_integer() for col in values for v in col):
-                    raise ValueError("ALDEx3 requires observed integer counts")
-                key = (i, hashlib.sha256(repr((features, values)).encode()).digest())
+                if names != previous_names:
+                    previous_names = names
+                    features = sorted(
+                        {
+                            f
+                            for s in names
+                            for f, v in data[s].items()
+                            if v and f not in spread.RESERVED
+                        }
+                    )
+                    values = tuple(
+                        tuple(data[s].get(f, 0) for s in names) for f in features
+                    )
+                    if any(not float(v).is_integer() for col in values for v in col):
+                        raise ValueError("ALDEx3 requires observed integer counts")
+                    digest = hashlib.sha256(repr((features, values)).encode()).digest()
+                key = (i, digest)
                 if key not in cache:
                     try:
                         results, _, _ = aldex.compare(
@@ -207,6 +211,12 @@ def saved(root, output, requested, group):
     reports.verify(root)
     lock = pipelines.check_products(root)
     opts = dict(lock["options"], null_splits=requested, null_group=group)
+    if "counts.tsv" not in lock["products"] or "run_status.tsv" not in lock["products"]:
+        raise ValueError("This report has no saved final counts to test.")
+    if opts.get("workflows") and "taxon_profiles.tsv" not in lock["products"]:
+        raise ValueError(
+            "No comparable main feature profiles are available for the random split check."
+        )
     if (
         "inputs/groups.tsv" in lock["inputs"]
         and "study_groups.tsv" not in lock["products"]

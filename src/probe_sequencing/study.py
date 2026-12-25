@@ -1,6 +1,7 @@
 """Descriptive comparisons across the observed samples and finished main runs."""
 
 from collections import Counter, defaultdict
+from math import isclose
 
 import numpy as np
 
@@ -97,11 +98,14 @@ def headlines(rows):
             by[row["dataset"]].append(row)
     result = {}
     for d, items in by.items():
-        n = sum(
-            v > 0 and v >= r["sample_variance"]
-            for r in items
-            for v in [r["shared_shift"] + r["uneven_shift"]]
-        )
+        n = 0
+        for r in items:
+            processing = r["shared_shift"] + r["uneven_shift"]
+            sample = r["sample_variance"]
+            if processing > 0 and (
+                processing >= sample or isclose(processing, sample, rel_tol=1e-12)
+            ):
+                n += 1
         result[d] = (
             f"For {n} of {len(items)} taxa, processing changes relative abundance "
             "at least as much as samples differ from each other."
@@ -109,7 +113,7 @@ def headlines(rows):
     return result
 
 
-def describe(sections, grouped, case, control):
+def describe(sections, grouped, case, control, blocks=None):
     studies = {}
     for suffix, status, metrics in [
         ("", "run_status", "sample_metrics"),
@@ -137,7 +141,7 @@ def describe(sections, grouped, case, control):
                 f", using {w} workflow{'s' if w != 1 else ''}." if any(labels) else "."
             )
             if n == 1:
-                text += " With one sample, samples cannot be compared with each other."
+                text += " With one sample, we cannot compare samples with each other."
             elif p == 1:
                 text += " Comparing processing choices requires two finished main pipelines."
             if not grouped:
@@ -152,6 +156,10 @@ def describe(sections, grouped, case, control):
                     for r in sections.get("conclusion_runs", [])
                 )
                 text += f" ALDEx3 tested {case} versus {control} in {tested} of {p} finished main runs."
-            depth = float(weights(labels) @ [sum(x.values()) / n for x in data])
+            names = sorted(data[0])
+            sw = weights([(blocks or {}).get((d, s), s) for s in names])
+            depth = float(
+                sw @ np.array([[x[s] for x in data] for s in names]) @ weights(labels)
+            )
             studies[d + suffix] = dict(text=text, depth=depth)
     return studies
