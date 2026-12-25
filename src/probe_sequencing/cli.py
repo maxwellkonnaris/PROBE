@@ -149,6 +149,11 @@ def register(cmd):
         help="Omit complementary half runs to reduce workflow runtime. No noise estimate will be reported.",
     )
     c.add_argument(
+        "--null-splits", type=positive,
+        help="Check random partitions with ALDEx3 (suggest 100). Use --inputs with a finished report to reuse counts.",
+    )
+    c.add_argument("--null-group", help="Use only this group for random splits. Required with groups.tsv.")
+    c.add_argument(
         "--finding-draws",
         type=positive,
         help="Optional biological bootstrap refits of joint ALDEx3 shares, at least 20",

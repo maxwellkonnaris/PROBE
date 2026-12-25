@@ -11,6 +11,7 @@ th{position:sticky;top:0;background:#e4eef3}td{overflow-wrap:anywhere;min-width:
 <script>
 const r=/*REPORT*/null, $=s=>document.querySelector(s), label=s=>s.replaceAll("_"," ").replace(/^./,x=>x.toUpperCase());
 function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
+if(r.kind==="null-check"||r.kind==="summary"){document.title="PROBE · "+r.title;$("header").textContent="PROBE / "+r.title.toUpperCase()}
 $("#title").textContent=r.title;$("#summary").textContent=Object.entries(r.summary).map(([k,v])=>label(k)+" · "+v).join("    /    ");
 r.notes.forEach(n=>add($("#notes"),"p",n));
 for(const s of r.sections){

@@ -481,7 +481,8 @@
         <b><i class="swatch across"></i>Across methods</b><b><i class="swatch within"></i>Within methods</b
         ><b><i class="swatch" style="background: #c15c1c"></i>Mean noise marker</b>
       </div>
-      <p id="study"></p>
+      <div id="randomCheck" hidden><h3>Random split check</h3><p id="randomNote"></p><div class="wrap" id="randomTable"></div></div>
+<p id="study"></p>
       <p id="sources"></p>
       <p id="headline"></p>
       <div id="chart"></div>
@@ -1026,6 +1027,12 @@
         stage = $("stage").value,
         dataset = $("dataset").value,
         noise = $("noise").value;
+ const randomRows=(report.summary.null_results||[]).filter(r=>r.dataset===dataset);
+ $("randomCheck").hidden=!randomRows.length;
+ if(randomRows.length){
+   $("randomNote").textContent=report.summary.null_plan[dataset]+" "+report.summary.null_note;
+   table("randomTable",["Pipeline","Splits","Any finding","Percent","Mean findings","Failed"],randomRows.map(r=>[r.run,r.splits,r.splits_with_a_finding,r.percent===""?"Unavailable":r.percent.toFixed(1)+"%",r.mean_false_findings===""?"Unavailable":r.mean_false_findings.toFixed(2),r.failed_tests]));
+ }
       $("study").textContent=s.studies[dataset]?.text||"No finished main runs for this dataset.";
       $("sources").textContent=s.taxon_headlines[dataset]?s.taxon_headlines[dataset]+" Sampled counts also vary with depth. See taxon_sources.tsv. A blank ratio means zero sample variance.":"";
       const region=p.regions[dataset];

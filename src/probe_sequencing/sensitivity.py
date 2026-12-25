@@ -698,6 +698,8 @@ def sensitivity(
     deblur=False,
     no_workflow_splits=False,
     verified_genus=None,
+    null_splits=None,
+    null_group=None,
 ):
     limit = reads_per_sample
     reads_per_sample = 5000 if limit is None else limit
@@ -758,6 +760,20 @@ def sensitivity(
         not folder.is_dir() or Path(output).resolve().is_relative_to(folder)
     ):
         raise ValueError("Use a dedicated input directory and save results outside it")
+    if null_group is not None and not null_splits:
+        raise ValueError("--null-group requires --null-splits")
+    if null_splits is not None:
+        from . import nulls
+
+        if null_splits < 1 or plan_only or not 2 <= da_draws <= 100000 or not math.isfinite(gamma) or gamma < 0:
+            raise ValueError("Use positive --null-splits with valid ALDEx3 settings outside plan mode.")
+        if folder and (folder / "run.lock.json").exists():
+            if case or control:
+                raise ValueError("Saved reports reuse the original analysis. Omit --case and --control for a standalone null check.")
+            return nulls.saved(folder, output, null_splits, null_group)
+        if bool(folder and (folder / "groups.tsv").exists()) != bool(null_group):
+            raise ValueError("Supply --null-group NAME exactly when groups.tsv is present.")
+        opts.update(null_splits=null_splits, null_group=null_group)
     source = {"inputs": folder} if folder else {}
     hashes = pipelines.inventory(source)
     precomputed = folder and (folder / "design.tsv").exists()
@@ -892,7 +908,7 @@ def sensitivity(
                 "Joint comparisons need NumPy. Install the probe-sequencing wheel with dependencies."
             ) from exc
         env["numpy"] = np.__version__
-    if case:
+    if case or null_splits:
         from . import aldex
 
         env["aldex"] = aldex.runtime()
@@ -987,7 +1003,7 @@ def sensitivity(
                 regions[d] = region
             else:
                 depth_only.add(d)
-        if depth_only and case:
+        if depth_only and (case or null_splits):
             raise ValueError(
                 "ALDEx3 comparison requires a shared region or an explicit feature map"
             )
@@ -1070,6 +1086,12 @@ def sensitivity(
 
         sections["taxon_sources"] = list(study.sources(design, status, matrices, blocks, depth_only))
         sections.update(extra_tables)
+        sections["study_groups"] = [
+            {k:r[k] for k in ("dataset","sample","group")}
+            for r in records(folder, "groups.tsv", "dataset sample group")
+        ]
+        if null_splits:
+            sections.update(nulls.evaluate(design, status, matrices, blocks, sections["study_groups"], opts))
         if case:
             from . import stability
 
@@ -1179,6 +1201,11 @@ def sensitivity(
             if precomputed
             else "FASTQ",
         )
+        if null_splits:
+            owners = {r["run"]:r["dataset"] for r in design}
+            summary["null_note"] = nulls.NOTE
+            summary["null_plan"] = {r["dataset"]:r["message"] for r in sections["null_plan"]}
+            summary["null_results"] = [dict(dataset=owners[r["run"]], **r) for r in sections["null_splits"]]
         failed = summary["empty"] + summary["failed"]
         warnings = []
         for d in sorted(depth_only):

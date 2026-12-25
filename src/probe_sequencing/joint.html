@@ -19,6 +19,7 @@ h1{margin:0}#overview{margin:0;max-height:none}#overview .track{min-width:65px;f
 <main>
 <section class="intro">
 <div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label><label id="workflowLabel" style="display:none">Breakdown<select id="workflow"></select></label></div>
+<div id="randomCheck" hidden><h3>Random split check</h3><p id="randomNote"></p><div class="wrap" id="randomTable"></div></div>
 <p id="study"></p>
 <p id="sources" class="kicker" style="text-transform:none;font-size:16px"></p>
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
@@ -318,6 +319,12 @@ function workflowView(d,pick,reset){
 }
 function render(reset){
  const d=$("dataset").value, pick=k=>(p[k]||[]).filter(r=>r.dataset===d);
+ const randomRows=(report.summary.null_results||[]).filter(r=>r.dataset===d);
+ $("randomCheck").hidden=!randomRows.length;
+ if(randomRows.length){
+   $("randomNote").textContent=report.summary.null_plan[d]+" "+report.summary.null_note;
+   table($("randomTable"),["Pipeline","Splits","Any finding","Percent","Mean findings","Failed"],randomRows.map(r=>[r.run,r.splits,r.splits_with_a_finding,r.percent===""?"Unavailable":r.percent.toFixed(1)+"%",r.mean_false_findings===""?"Unavailable":r.mean_false_findings.toFixed(2),r.failed_tests]));
+ }
  $("study").textContent=report.summary.studies[d]?.text||"No finished main runs for this dataset.";
  $("sourceNote").textContent=report.summary.taxon_headlines[d]?"Sampled counts also vary with sampling depth. See taxon_sources.tsv for all taxa. Ratios are undefined when sample variance is zero.":"";
  $("sources").textContent=report.summary.taxon_headlines[d]||"";
