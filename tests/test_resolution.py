@@ -58,6 +58,11 @@ def test_merge_preserves_depth_and_recomputes_controls(tmp_path):
     (missing,) = tables.rows(dest / "merged_missing.tsv")
     assert missing["status"] == "merged into " + c and missing["feature"] == b
     assert len(list(tables.rows(dest / "merged_taxon_sources.tsv"))) == 2
+    merged_points = list(tables.rows(dest / "merged_effect_points.tsv"))
+    assert all(float(r["difference_pct"]) == 0 for r in merged_points)
+    assert any(
+        float(r["difference_pct"]) > 0 for r in tables.rows(dest / "effect_points.tsv")
+    )
     assert resolution.cluster({b: b, c: c, other: other}, {b: 10, c: 100}, 1) == {
         b: c,
         c: c,
@@ -91,6 +96,11 @@ def test_report_outcome_and_example(tmp_path):
       if(k==="zeros")tests.push($("luckNote").textContent.includes("probably too high"));
     }
     $("example").click();
+    tests.push($("results").querySelectorAll("svg circle").length>0);
+    tests.push($("details").contains($("overview")) && $("findingsPanel").hidden);
+    tests.push($("paragraph").textContent.includes("Findings were not tested"));
+    tests.push($("legend").textContent.includes("√2"));
+    tests.push(splitPercent([{pct:33.36},{pct:33.36},{pct:33.28}]).reduce((a,b)=>a+b,0).toFixed(1)==="100.0");
     tests.push($("profile").textContent.includes("Mean relative abundance by workflow"));
     document.body.textContent=tests.every(Boolean)?"checks passed":JSON.stringify(tests);
     </script>"""
@@ -108,3 +118,52 @@ def test_report_outcome_and_example(tmp_path):
         timeout=45,
     ).decode()
     assert "<body>checks passed" in dom, dom[-400:]
+
+
+def test_effect_size_and_disjoint_read_shares():
+    from probe_sequencing import effects
+
+    names = ["a", "b", "c", "d"]
+    groups = {"A": [0, 1], "B": [2]}
+    full = [{s: {"x": n, "y": 10 - n} for s in names} for n in (2, 6, 10)]
+    rows = list(
+        effects.points(
+            "D",
+            names,
+            groups,
+            full,
+            ["west", "west", "east", "east"],
+            {},
+            {("A", "pool"): [(0, 1)]},
+            [full, full[::-1]],
+            set(),
+            True,
+        )
+    )
+    assert sum(r["comparison"] == "blocks" for r in rows) == 4
+    assert sum(r["comparison"] == "same" for r in rows) == 2
+
+    def feature(f, mean, detected, shift):
+        return dict(
+            dataset="D",
+            feature=f,
+            outcome="composition",
+            mean=mean,
+            main_runs=3,
+            detected_runs=detected,
+            sample_variance=1,
+            shared_shift=shift,
+            uneven_shift=0,
+        )
+
+    data = effects.summary(
+        rows,
+        [feature("x", 0.5, 3, 0), feature("y", 0.3, 2, 0), feature("z", 0.2, 3, 1)],
+        [],
+    )["D"]
+    points = {r["key"]: r for r in data["points"]}
+    assert points["workflows"]["mean"] == pytest.approx(60)
+    assert points["settings"]["mean"] == pytest.approx(40)
+    assert points["reads"]["mean"] == pytest.approx(60 / 2**0.5)
+    assert points["pool"]["values"] == [40] * 4
+    assert [r["pct"] for r in data["categories"]] == pytest.approx([50, 30, 20])

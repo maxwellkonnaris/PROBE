@@ -1271,7 +1271,10 @@ def sensitivity(
                 control,
                 blocks,
             ),
-            taxon_headlines=study.headlines(sections["taxon_sources"]),
+            taxon_headlines={
+                r["dataset"]: r["headline"]
+                for r in study.overview(sections["taxon_sources"])
+            },
             runs=len(design),
             failed=sum(x["status"] == "failed" for x in status),
             empty=sum(x["status"] == "empty" for x in status),

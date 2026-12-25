@@ -138,14 +138,14 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
             [
                 "We processed the same 6 samples 8 ways, using 2 workflows.",
                 "No groups supplied",
-                "from which workflow you pick",
-                "Size of luck alone",
-                "Processing / sample variance",
+                "of the variance among pipelines",
+                "Read-sampling variation, estimated from split halves",
+                "Pipeline / sample variance",
             ],
         ),
         (a, ["With one sample", "Unavailable"]),
         (b, ["Findings were not tested", "--case NAME"]),
-        (c, ["ALDEx3 tested a versus b in 4 of 4", "2 taxa ("]),
+        (c, ["ALDEx3 tested a versus b in 4 of 4", "Effect on findings"]),
         (dest, ["Cut length was the top DADA2", "3 of 3 datasets", "Setting ranges"]),
     ]:
         dom = (

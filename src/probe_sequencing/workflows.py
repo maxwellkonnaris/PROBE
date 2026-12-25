@@ -1484,8 +1484,22 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                     ]
                 )
         if d not in depth_only:
-            from . import diagnostics
+            from . import diagnostics, effects
 
+            out["effect_points"].extend(
+                effects.points(
+                    d,
+                    names,
+                    groups,
+                    full,
+                    units,
+                    labels,
+                    pairs,
+                    controls,
+                    unsupported,
+                    bool(blocks),
+                )
+            )
             sequences = {
                 r["feature"]: r["sequence"]
                 for r in sections.get("shared_regions", [])

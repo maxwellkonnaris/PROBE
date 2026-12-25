@@ -48,7 +48,7 @@ def test_unequal_blocks_and_workflows():
 def test_demo_sources(tmp_path):
     run = example.demo(tmp_path / "out")
     assert len(list(tables.rows(tmp_path / "out/taxon_sources.tsv"))) == 8
-    assert "of 4 taxa" in run["summary"]["taxon_headlines"]["Synthetic"]
+    assert "of 4 sequences" in run["summary"]["taxon_headlines"]["Synthetic"]
 
 
 def test_report_scope(tmp_path):
@@ -57,8 +57,14 @@ def test_report_scope(tmp_path):
     assert "same 6 samples 8 ways, using 2 workflows" in text
     assert "No groups supplied" in text
     html = (tmp_path / "out/report.html").read_text()
-    assert "Size of luck alone" in html and "Split noise (pp)" not in html
-    assert "from which workflow you pick" in html and "assigned reads per sample" in html
+    assert (
+        "Read-sampling variation, estimated from split halves" in html
+        and "Split noise (pp)" not in html
+    )
+    assert (
+        "of the variance among pipelines" in html
+        and "assigned reads per sample" in html
+    )
 
 
 def test_single_sample_group_guidance():

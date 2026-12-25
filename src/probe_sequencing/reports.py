@@ -16,6 +16,11 @@ def studio(destination, data=None, plot=None):
         kind + ".html" if kind in ("benchmark", "sensitivity", "joint") else "plan.html"
     )
     template = files("probe_sequencing").joinpath(page).read_text(encoding="utf8")
+    if kind == "joint":
+        template = template.replace(
+            "/*EFFECTS*/",
+            files("probe_sequencing").joinpath("effects.js").read_text("utf8"),
+        )
     data = dict(data, plot=plot)
     payload = (
         json.dumps(data, allow_nan=False, ensure_ascii=True)

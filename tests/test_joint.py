@@ -713,5 +713,5 @@ def test_joint_summary_in_chrome(tmp_path):
     )
     assert "85.0%" in counts and "51.0%" in counts
     assert "23.0% of relative abundance" in composition and "kept" not in composition
-    assert "significant taxa" in findings and "(4)" in findings and "(0)" in findings
+    assert "significant sequences" in findings and "(4)" in findings and "(0)" in findings
     assert (columns, first, opened) == (4, "Filtering", False)

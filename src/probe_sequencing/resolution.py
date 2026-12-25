@@ -90,6 +90,10 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
     sequences = defaultdict(dict)
     for r in sections["shared_regions"]:
         sequences[r["dataset"]][r["feature"]] = r["sequence"]
+    for r in sensitivity.records(folder, "shared_regions.tsv", "dataset feature sequence"):
+        seq = r["sequence"].upper()
+        if sequences[r["dataset"]].setdefault(r["feature"], seq) != seq:
+            raise ValueError("Conflicting shared-region sequences for " + r["feature"])
     projected = {}
     eligible = []
     finished = {r["run"] for r in sections["run_status"] if r["status"] == "finished"}
@@ -189,6 +193,7 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
     for key in (
         "workflow_shares",
         "workflow_distances",
+        "effect_points",
         "workflow_omissions",
         "taxon_profiles",
         "grid",

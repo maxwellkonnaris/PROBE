@@ -125,39 +125,27 @@ def depends(row):
     )
 
 
-def overview(rows, missing=(), clustered=False):
+def overview(rows, clustered=False):
     by = defaultdict(list)
-    absent = defaultdict(set)
     for r in rows:
         if r["outcome"] == "composition":
             by[r["dataset"]].append(r)
-    for r in missing:
-        absent[r["dataset"], r["feature"]].add(r["status"] == "not found")
-
-    def share(items):
-        value = 100 * fsum(r["mean"] for r in items)
-        return f"{value:.2g}" if 0 < value < 0.1 else f"{value:.1f}".removesuffix(".0")
-
     for d, items in by.items():
-        stable = [r for r in items if r["detected_runs"] == r["main_runs"]]
+        every = [r for r in items if r["detected_runs"] == r["main_runs"]]
         affected = [r for r in items if depends(r)]
-        gaps = [r["feature"] for r in affected if r["detected_runs"] < r["main_runs"]]
-        text = (
-            f"{len(stable)} of {len(items)} taxa were found by every pipeline. "
-            f"They hold {share(stable)}% of reads. "
-            f"{len(affected)} {'taxon' if len(affected) == 1 else 'taxa'} ({share(affected)}% of reads) "
-            f"{'depends' if len(affected) == 1 else 'depend'} on the pipeline at least as much as on the sample."
+        noun = (
+            "clusters"
+            if clustered
+            else "genera"
+            if d.endswith(" · genus")
+            else "sequences"
         )
-        if clustered:
-            text += f" Of these, {len(gaps)} clusters were absent from at least one pipeline."
-        elif all((d, f) in absent for f in gaps):
-            merged = sum(True not in absent[d, f] for f in gaps)
-            text += (
-                f" Of these, {merged} were merged wherever missing and "
-                f"{len(gaps) - merged} were not found in at least one pipeline."
-            )
-        else:
-            text += f" Of these, {len(gaps)} were missed by at least one pipeline. Merging could not be assessed."
+        text = (
+            f"{len(every)} of {len(items)} {noun} were reported by every pipeline "
+            f"and held {100 * fsum(r['mean'] for r in every):.1f}% of assigned reads. "
+            f"For {len(affected)} {noun} ({100 * fsum(r['mean'] for r in affected):.1f}% of assigned reads), "
+            "pipeline choice explained at least as much variation in estimated relative abundance as sample differences."
+        )
         yield dict(dataset=d, headline=text)
 
 
@@ -216,9 +204,11 @@ def describe(sections, grouped, case, control, blocks=None):
             if n == 1:
                 text += " With one sample, we cannot compare samples with each other."
             elif p == 1:
-                text += " Comparing processing choices requires two finished main pipelines."
+                text += (
+                    " Comparing pipeline choices requires two finished main pipelines."
+                )
             if not grouped:
-                text += " No groups supplied. This report covers sampled counts, relative abundances and detection."
+                text += " No groups supplied. Findings were not tested."
             elif not case:
                 text += " Groups supplied. Findings were not tested. Add --case NAME --control NAME to test them with ALDEx3."
             else:
@@ -234,5 +224,17 @@ def describe(sections, grouped, case, control, blocks=None):
             depth = float(
                 sw @ np.array([[x[s] for x in data] for s in names]) @ weights(labels)
             )
-            studies[d + suffix] = dict(text=text, depth=depth)
+            units = {(blocks or {}).get((d, s), s) for s in names}
+            studies[d + suffix] = dict(
+                text=text,
+                depth=depth,
+                samples=n,
+                pipelines=p,
+                units=len(units),
+                blocked=bool(blocks),
+                workflows=sorted(set(labels)),
+                minimum=min(min(x.values()) for x in data),
+                maximum=max(max(x.values()) for x in data),
+            )
+
     return studies

@@ -1241,13 +1241,16 @@ def report(root, summary, opts, sections):
     summary["pipelines"] = sum(r["role"] == "choice" for r in sections["design"])
     summary["matched_runs"] = sum(r["role"] == "matched" for r in sections["design"])
     detail = {"datasets": sorted({r["dataset"] for r in sections["design"]})}
-    from . import study
+    from . import effects, study
 
-    detail["taxon_overview"] = list(
-        study.overview(
-            sections.get("taxon_sources", []), sections.get("merged_missing", [])
+    for prefix in ("", "merged_"):
+        detail[prefix + "figure"] = effects.summary(
+            sections.get(prefix + "effect_points", []),
+            sections.get(prefix + "taxon_sources", []),
+            sections.get(prefix + "conclusions", []),
+            sections.get("merged_missing", []) if not prefix else (),
         )
-    )
+    detail["taxon_overview"] = list(study.overview(sections.get("taxon_sources", [])))
     detail["taxa"], detail["finding_counts"] = report_profiles(sections)
     selected = {d: {f for f, _ in items} for d, items in detail["taxa"].items()}
     detail["sources"] = [
