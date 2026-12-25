@@ -125,7 +125,7 @@ function results(d,pick){
  const settings=drawFigure(views,noun,d);
  const first=views[0].a, ref=["blocks","groups","samples","same"].find(k=>first.has(k)), key=first.has("workflows")?"workflows":"settings";
  const target={blocks:"blocks",groups:"groups",samples:"samples",same:"samples within the same block"}[ref];
- const subject=key==="workflows"?"between workflows":"between settings within a workflow";
+ const subject=key==="workflows"?"between pipelines from different workflows":"between settings within a workflow";
  let lead="Estimated relative abundance in the samples and pipelines tested.";
  if(first.has(key)){
    const phrase=v=>percent(v.a.get(key).mean)+" "+subject+(ref?" versus "+percent(v.a.get(ref).mean)+" between "+target:"");
@@ -163,7 +163,7 @@ function results(d,pick){
  paragraphs.push($("limitsText").textContent);
  $("paragraph").textContent=paragraphs.join("\n\n");
  const clauses=["Effect of pipeline choice on "+info.samples+" samples in "+d+". The study included "+units+"."];
- if(first.size)clauses.push("a, Difference in estimated relative abundance, measured as half the sum of absolute differences (0% identical, 100% no shared "+noun+"). Workflow comparisons use mean profiles. Settings comparisons average distinct configurations within workflows.");
+ if(first.size)clauses.push("a, Difference in estimated relative abundance, measured as half the sum of absolute differences (0% identical, 100% no shared "+noun+"). Between workflows, we average distances between individual pipelines within each workflow pair, then weight workflow pairs equally. Within workflows, we average distances between distinct configurations.");
  if(first.has("reads"))clauses.push("Separate reads are approximated by the split-half difference divided by √2. This estimate may be too high.");
  if(settings.length)clauses.push("b, Mean difference when only one setting changes.");
  if(first.size||settings.length)clauses.push("Points represent samples or sample pairs averaged over eligible pipelines. Bars show means with equal weight per eligible workflow"+(info.blocked?" and per represented block or block pair.":" and per sample or sample pair."));

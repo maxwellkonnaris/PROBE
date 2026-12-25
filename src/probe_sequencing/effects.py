@@ -19,6 +19,13 @@ def proportions(row, features):
     return x / x.sum()
 
 
+def pair_sum(x):
+    """Sum all distinct pair distances by rank, without storing a pair matrix."""
+    n = len(x)
+    coeff = 2 * np.arange(n) - n + 1
+    return 50 * float((coeff @ np.sort(x, axis=0)).sum())
+
+
 def points(
     dataset, names, groups, full, units, labels, pairs, halves, unsupported, blocked
 ):
@@ -40,26 +47,20 @@ def points(
     for s, weight in zip(names, weights):
         features = sorted({f for run in full for f in run[s]})
         x = np.stack([proportions(run[s], features) for run in full])
-        means = [x[idx].mean(axis=0) for idx in groups.values()]
-        if len(means) > 1:
-            yield point(
-                "a",
-                "workflows",
-                s,
-                fmean(distance(a, b) for a, b in combinations(means, 2)),
-                weight,
-            )
-        within = []
-        for idx in groups.values():
-            if len(idx) > 1:
-                # Sum all pairwise absolute differences via ranks in each column.
-                n = len(idx)
-                coeff = 2 * np.arange(n) - n + 1
-                within.append(
-                    50
-                    * float((coeff @ np.sort(x[idx], axis=0)).sum())
-                    / (n * (n - 1) / 2)
-                )
+        totals = {w: pair_sum(x[idx]) for w, idx in groups.items()}
+        between = []
+        for a, b in combinations(groups, 2):
+            left, right = groups[a], groups[b]
+            # Remove the two within-workflow sums before averaging cross pairs.
+            cross = pair_sum(x[[*left, *right]]) - totals[a] - totals[b]
+            between.append(max(0.0, cross) / (len(left) * len(right)))
+        if between:
+            yield point("a", "workflows", s, fmean(between), weight)
+        within = [
+            totals[w] / (len(idx) * (len(idx) - 1) / 2)
+            for w, idx in groups.items()
+            if len(idx) > 1
+        ]
         if within:
             yield point("a", "settings", s, fmean(within), weight)
         for (w, k), matches in pairs.items():

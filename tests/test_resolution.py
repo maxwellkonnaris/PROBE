@@ -176,3 +176,18 @@ def test_effect_size_and_disjoint_read_shares():
     assert points["reads"]["mean"] == pytest.approx(60 / 2**0.5)
     assert points["pool"]["values"] == [40] * 4
     assert [r["pct"] for r in data["categories"]] == pytest.approx([50, 30, 20])
+
+
+def test_between_workflows_compares_pipelines_before_averaging():
+    from probe_sequencing import effects
+
+    # A and B have identical mean profiles. Their pipelines differ by 50%.
+    # A:C also averages 50%, B:C averages 0%. Pair counts are 2, 6 and 3.
+    groups = {"A": [0, 1], "B": [2], "C": [3, 4, 5]}
+    full = [{"s": {"x": n, "y": 10 - n}} for n in (0, 10, 5, 5, 5, 5)]
+    points = list(
+        effects.points("D", ["s"], groups, full, ["s"], {}, {}, [], set(), False)
+    )
+    assert next(
+        r["difference_pct"] for r in points if r["comparison"] == "workflows"
+    ) == pytest.approx(100 / 3)
