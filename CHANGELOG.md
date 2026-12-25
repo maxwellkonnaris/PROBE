@@ -1,25 +1,32 @@
 # Changes
 
-## 0.2.0.dev4 (unreleased)
+## 0.2.0 · 2026-12-25
+
+* Restore missing report panels after the omission check. Browser tests now exercise all report menus and fail on page errors.
+* Average individual pipeline distances within each workflow pair, then weight each pair equally in panel a. Existing variance shares and mean-profile distances retain their definitions.
+* Make study size and effect sizes visible first. Center the figure ticks and adapt the layout for phones. Expand the legend, results and methods when needed.
+* Measure the typical merged length for the manual overlap challenge. Record zero retention and check for a collapse below 12 bases of overlap.
+
+### Workflow comparisons
 
 * Compare exact sequences and 97% VSEARCH clusters in parallel, with separate counts, split controls, matched changes, variance shares, findings and missing-sequence records.
 * Lead with block-aware effect sizes, settings and assigned-read shares. Copy the generated results and legend, or download the SVG. Supporting detail retains the full breakdown.
 * Keep default workflows when adding Swarm, mothur or Deblur. Add `--only`, `--dataset-name`, workflow selection messages and progress estimates.
 * Add optional manual checks for duplicate labels, decreasing overlap and sampling variation on disjoint read sets.
 
-## 0.2.0.dev3 (unreleased)
+### Study summaries
 
 * Report the affected taxa’s share of assigned reads and detection across finished main pipelines.
 * Reuse R sessions for random splits, parallelize pipelines with `--threads` and estimate runtime.
 * Keep constant outcomes out of checks and single-setting workflows out of summary headlines.
 
-## 0.2.0.dev2 (unreleased)
+### Study comparisons
 
 * Compare processing with differences among samples and explain study design in each report.
 * Check random within-group splits on saved counts with ALDEx3.
 * Summarize setting shares across verified reports and score matched choices against expected mock compositions.
 
-## 0.2.0.dev1 (unreleased)
+### Workflow checks
 
 * Use a shared reference across full and split runs, warn on small references and show count and relative-abundance ranges.
 * Filter Swarm clusters by seed quality and support. Remove DADA2 chimeras once after merging sequencing runs.

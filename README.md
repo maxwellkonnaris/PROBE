@@ -4,22 +4,22 @@
 
 **Would your finding survive a different preprocessing choice?** PROBE compares workflows on the same sequencing samples. It shows which settings change counts, where detected features disappear and whether the direction and significance of ALDEx3 findings persist.
 
-**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Development version 0.2.0.dev4
+**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Version 0.2.0
 
-[Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
+[Download 0.2.0](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.2.0) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
 
 ## Try it with no study files
 
 In a fresh Python environment, run
 
 ~~~sh
-python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip
+python -m pip install https://github.com/maxwellkonnaris/PROBE/releases/download/v0.2.0/probe_sequencing-0.2.0-py3-none-any.whl
 probe workbench
 ~~~
 
-If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. Use a separate environment for the development version. The [stable release](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.1.1) remains available for Biowzrd. The unrelated `probe` project on PyPI is a different application.
+If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. The [0.1.1 release](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.1.1) remains available for Biowzrd. The unrelated `probe` project on PyPI is a different application.
 
-Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. Start with the effect sizes, copy the results or legend, or download the figure as SVG. Open **Supporting detail** to switch outcomes, select workflow A or search for Maple. The tour uses named features, so there is no DNA to cluster. These are simulated counts for learning the interface.
+Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. The first view shows study size and a three-panel figure. Open **Figure legend** or **Results paragraph** to copy the text, or download the SVG. Open **Supporting detail** to switch outcomes, select workflow A or search for Maple. The tour uses named features, so there is no DNA to cluster. These are simulated counts for learning the interface.
 
 The same example works from a terminal.
 
@@ -72,6 +72,7 @@ Add `groups.tsv` and `--case treated --control baseline` to the analysis for a t
 
 | Question | Inspect |
 | --- | --- |
+| How large are individual pipeline differences? | `effect_points.tsv` and `merged_effect_points.tsv` |
 | How much variation occurs between workflows? | `workflow_shares.tsv` and `workflow_distances.tsv` |
 | Which settings matter within a workflow? | Select that workflow and compare share, matched change and split noise |
 | Does the leading setting depend on a single option? | `workflow_omissions.tsv` |
@@ -100,4 +101,4 @@ python -m pytest -q
 
 JSON requests use the same typed arguments as the CLI. The browser binds to loopback and accepts relative paths in a dedicated workspace. Don't serve a shared or untrusted directory.
 
-PROBE was extracted from [Biowzrd at d0b0888](https://github.com/maxwellkonnaris/biowzrd/tree/d0b0888765526f46cdfed50b3093a32c648f7485). Both packages can be used independently. Biowzrd currently accepts stable PROBE 0.1.x. Run this development version independently. Older Biowzrd sensitivity reports remain readable. Use their original build for locked replay.
+PROBE was extracted from [Biowzrd at d0b0888](https://github.com/maxwellkonnaris/biowzrd/tree/d0b0888765526f46cdfed50b3093a32c648f7485). Both packages can be used independently. Biowzrd currently accepts stable PROBE 0.1.x. Run PROBE 0.2.0 independently in a separate environment. Older Biowzrd sensitivity reports remain readable. Use their original build for locked replay.
