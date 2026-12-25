@@ -7,7 +7,15 @@ from probe_sequencing import cli, reports, sensitivity, summary, tables
 
 
 def make(
-    root, name, cut=200, extra=False, fail=False, n=6, grouped=False, contrast=False
+    root,
+    name,
+    cut=200,
+    extra=False,
+    fail=False,
+    n=6,
+    grouped=False,
+    contrast=False,
+    extras=0,
 ):
     src, dest = root / (name + "-inputs"), root / name
     src.mkdir()
@@ -33,6 +41,7 @@ def make(
                 "x": 10 + 5 * a + b + s,
                 "y": 20 - 5 * a - b,
                 "z": 1 + s,
+                **{f"seq-{j}": 2 + j for j in range(extras)},
             }.items():
                 counts.append(dict(run=i, sample=s, feature=f, count=value))
     tables.write_rows(src / "design.tsv", design)
@@ -171,6 +180,48 @@ def test_unit_name_only_changes_wording(tmp_path):
         sensitivity.sensitivity(tmp_path / "invalid", src, block_name=" ")
 
 
+def test_depth_summary_without_compatible_sequences(tmp_path):
+    src = tmp_path / "short"
+    src.mkdir()
+    tables.write_rows(
+        src / "design.tsv",
+        [
+            dict(
+                dataset="d",
+                run=i,
+                workflow="A",
+                role="choice",
+                reason="Example",
+                configuration=json.dumps({"cut": ["A", n]}),
+            )
+            for i, n in enumerate([35, 40])
+        ],
+    )
+    tables.write_rows(
+        src / "counts.tsv",
+        [
+            dict(run=i, sample="S", feature="A" * n, count=10 + 4 * i)
+            for i, n in enumerate([35, 40])
+        ],
+    )
+    dest = tmp_path / "depth"
+    sensitivity.sensitivity(dest, src)
+    (sample,) = tables.rows(dest / "sample_depth.tsv")
+    assert float(sample["depth_mean"]) == 12 and float(sample["depth_sd"]) == 2
+    assert not (dest / "cell_variability.tsv").exists()
+
+
+def test_sample_names_are_optional_and_unique(tmp_path):
+    assert sensitivity.sample_labels(tmp_path) == {}
+    path = tmp_path / "names.csv"
+    path.write_text("sample,label\nS01,North\n")
+    assert sensitivity.sample_labels(tmp_path) == {"S01": "North"}
+    with path.open("a") as f:
+        f.write("S01,South\n")
+    with pytest.raises(ValueError, match="Duplicate sample"):
+        sensitivity.sample_labels(tmp_path)
+
+
 def instrument_report(folder):
     """Install error listeners before the report starts, then exercise every menu."""
     capture = """
@@ -196,6 +247,54 @@ def instrument_report(folder):
     $("details").open=true;
     for(const d of options("dataset")){
       changeMenu("dataset",d);
+      const ids=Object.keys(p.sample_depths[d]);
+      const names=ids.map(id=>p.sample_labels[id]?p.sample_labels[id]+" ("+id+")":id);
+      const rows=[...$("sampleRows").querySelectorAll("tbody tr")];
+      requirePanel(rows.length===ids.length&&rows.every((r,i)=>r.cells[0].textContent===names[i]),"all sample names");
+      if(!report.summary.studies[d].blocked)requirePanel(!/\b(wells?|sites?|blocks?|sampling units?)\b/i.test(document.querySelector("main").textContent),"ungrouped wording");
+      const dots=[...$("figure").querySelectorAll("circle title")].map(n=>n.textContent);
+      requirePanel(names.every(name=>dots.some(t=>t.includes(name))),"sample hover");
+      if(ids.length>1)requirePanel(dots.some(t=>t.includes(" and ")),"pair hover");
+      if(ids.length>30){
+        requirePanel(!$("pairSearch").hidden&&$("pairGrid").hidden,"pair search");
+        $("pairQuery").value=names.at(-1);$("pairQuery").dispatchEvent(new Event("input"));
+        requirePanel($("pairList").querySelectorAll("tbody tr").length===ids.length-1,"pair matches");
+        $("pairQuery").value="absent";$("pairQuery").dispatchEvent(new Event("input"));
+        requirePanel($("pairCount").textContent==="No matching pairs","empty search");
+      }else if(ids.length>1){
+        requirePanel($("pairGrid").querySelectorAll("tbody th").length===ids.length,"matrix labels");
+        const cells=$("pairGrid").querySelectorAll("tbody td");
+        requirePanel(cells[1].textContent===cells[ids.length].textContent,"symmetric grid");
+        if(d==="groups")requirePanel(cells[1].textContent==="N/A"&&rows[0].textContent.includes("closest compared sample"),"partial pairs");
+      }
+      requirePanel(document.querySelector("main table")===$("sequenceRows").querySelector("table"),"sequence table first");
+      requirePanel($("sequences").textContent.includes("SD here is the spread across pipelines. It is not a standard error."),"SD description");
+      for(const v of options("sequenceView")){
+        changeMenu("sequenceView",v);
+        const data=(v==="0"?p.sequences:p.merged_sequences)[d];
+        requirePanel($("sampleView").value===v,"shared resolution");
+        for(const id of [ids[0],ids.at(-1)]){
+          changeMenu("sequenceSample",id);
+          for(const m of options("sequenceMetric")){
+            changeMenu("sequenceMetric",m);
+            const cells=data.samples[id];
+            requirePanel($("sequencePlot").querySelectorAll(".workflowMean").length===Math.min(15,cells.length)*data.workflows.length,"workflow markers");
+            for(const sort of options("sequenceSort")){
+              changeMenu("sequenceSort",sort);
+              const score=r=>sort==="mean"?r[2][0]:r[m][1];
+              const first=$("sequenceRows").querySelector("tbody tr").cells;
+              const entry=cells.find(r=>r[0]===first[0].textContent);
+              requirePanel(score(entry)===Math.max(...cells.map(score)),"sequence sort");
+              requirePanel(first[1].textContent.includes("±")&&first[2].textContent.includes("%"),"mean and SD");
+              requirePanel(first[4].textContent===(entry[m][3]===""?"—":percent(entry[m][3])),"selected shares");
+            }
+          }
+        }
+      }
+      if(report.summary.studies[d].blocked){
+        requirePanel(rows.every(r=>r.classList.contains("flagged")),"closest comparison highlight");
+        requirePanel(rows[0].textContent.includes("differs by 5."),"closest sample sentence");
+      }
       for(const m of options("metric"))for(const w of options("workflow")){
         changeMenu("metric",m);changeMenu("workflow",w);
         requirePanel($("overview").querySelector("tbody tr"),"shares");
@@ -233,6 +332,18 @@ def instrument_report(folder):
       }
     }
     render(true);changeMenu("feature",options("feature")[0]);
+    if($("dataset").value==="large"){
+      const ids=Object.keys(p.sample_depths.large).slice(0,30);
+      p.sample_depths.boundary=Object.fromEntries(ids.map(s=>[s,[100,100]]));
+      const a=new Map([
+        ["workflows",{members:[[ids[0],"",5],[ids[1],"",4.9999999]]}],
+        ["samples",{members:[[ids[0],ids[1],5]]}]
+      ]);
+      sampleSection("boundary",[{name:"Boundary",a}]);
+      const rows=$("sampleRows").querySelectorAll("tbody tr");
+      requirePanel(!$("pairGrid").hidden&&$("pairSearch").hidden&&rows.length===30,"30-sample heatmap");
+      requirePanel(rows[0].classList.contains("flagged")&&!rows[1].classList.contains("flagged"),"unrounded threshold");
+    }
     document.body.dataset.menus="passed";
     </script>"""
     html = (folder / "report.html").read_text(encoding="utf8")
@@ -271,7 +382,9 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
     well_inputs(wells)
     default, named = tmp_path / "default", tmp_path / "named"
     sensitivity.sensitivity(default, wells)
+    tables.write_rows(wells / "names.tsv", [dict(sample="0", label="North <inlet>")])
     sensitivity.sensitivity(named, wells, block_name="well")
+    large = make(tmp_path, "large", n=31, extras=17)
     ungrouped = make(tmp_path, "ungrouped")
     a = make(tmp_path, "single", n=1)
     b = make(tmp_path, "groups", grouped=True)
@@ -299,7 +412,11 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
             ],
         ),
         (default, ["Two different sampling units", "2 independent sampling units"]),
-        (named, ["Two different wells", "2 independent wells"]),
+        (
+            named,
+            ["Two different wells", "2 independent wells", "North &lt;inlet&gt; (0)"],
+        ),
+        (large, ["Find a pair"]),
         (ungrouped, ["No groups supplied", "Findings were not tested"]),
         (a, ["With one sample", "Unavailable"]),
         (b, ["Findings were not tested", "--case NAME"]),

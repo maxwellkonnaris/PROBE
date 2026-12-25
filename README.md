@@ -33,7 +33,11 @@ Open **tour/report.html**. The full TSV tables and checksums are beside it. Alwa
 
 ## What can I learn without groups?
 
-The figure shows how much estimated relative abundance changes between samples, workflows and settings, then which sequences account for the change. Supply `blocks.tsv` to distinguish independent units from repeated samples. Without groups, findings are not tested.
+Choose a sample to see its 15 most abundant sequences and a searchable table of all sequences. Switch between counts and estimated relative abundance. The bars show spread across finished pipelines, and the colored dots show each workflow’s mean.
+
+**The whole sample in one number** compares workflows, settings and samples on a 0–100 scale. **Your samples** shows each sample’s closest comparison. Add `names.tsv` with columns `sample` and `label` to the input folder for labels alongside original IDs.
+
+Supply `blocks.tsv` to distinguish independent units from repeated samples. Without groups, findings are not tested.
 
 With shared DNA sequences and VSEARCH installed, the figure compares **exact sequences** and **similar sequences merged at 97%**. A sequence that a workflow did not report separately may be represented by another cluster member. Merging can also hide differences between close relatives. The original counts and shares stay available. See [how to read the figure](docs/sensitivity.md#how-to-read-the-figure).
 

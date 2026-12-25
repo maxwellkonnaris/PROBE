@@ -41,7 +41,18 @@ With no engine flags, the default is DADA2 plus VSEARCH. Adding Swarm, mothur or
 
 ### How to read the figure
 
-Use `--block-name well` (or `site`, `patient`, etc.) to name the sampling unit in the report. Enter the singular form. The default is “sampling unit”. This changes only the wording. The assignments still come from `blocks.tsv`. The figure describes how many of every 100 reads would have to move for two results to match.
+**Start with a sample.** PROBE keeps the original FASTQ or count-table IDs. Add an optional `names.tsv` or `names.csv` beside the inputs with columns `sample` and `label`, one row per ID you want to label. For example, `S1,North inlet` displays as “North inlet (S1)”. Unlisted IDs appear unchanged. Labels appear in the offline report and figure tooltips, so choose labels suitable for anyone who will receive those files.
+
+The plot shows up to 15 sequences ranked by mean estimated relative abundance. Each dark tick is the overall mean, the horizontal bar spans one SD on either side, and the colored markers show workflow means. An SD bar can extend below zero. It describes spread, not a range of possible counts. The table includes every sequence and both measures. The measure selector controls the plot, SD sort, SD / mean and variance shares. The 97% selector changes the sequence and sample tables together.
+
+**How these numbers are calculated.** For one sample and sequence at a time, average over finished main pipelines within each workflow, then give each workflow equal weight. A missing sequence contributes zero. Divide each count by that pipeline’s assigned depth before averaging relative abundances. The population variance is the weighted average squared deviation from the overall mean. It equals the variance of the workflow means plus the average of the within-workflow variances. Divide each part by the variance for its percentage. SD here is the spread across pipelines. It is not a standard error. Zero variance leaves shares blank, and a zero mean leaves SD / mean blank.
+
+* `cell_variability.tsv` and `merged_cell_variability.tsv` contain the count and relative mean, variance, SD, SD / mean, minimum, maximum, workflow and settings percentages, and workflow means keyed by name as JSON. Relative values are proportions in the TSV. The report displays percentages.
+* `sample_depth.tsv` and `merged_sample_depth.tsv` give mean, SD and range for assigned reads across those same pipelines. FASTQ input depth is shown separately. Merged files require the 97% comparison.
+
+**The whole sample in one number.** Hover over a dot for the sample or pair. The **Your samples** section uses the existing `effect_points.tsv` or `merged_effect_points.tsv` rows. Highlighting compares the unrounded workflow change with the smallest available pair difference. If pairs are missing, the closest comparison only covers saved pairs. Only one of any tied closest matches is named. Up to 30 samples, read the heatmap by row and column. For larger studies, search the table by either name or ID.
+
+Use `--block-name well` (or `site`, `patient`, etc.) to name the sampling unit in the report. Enter the singular form. With grouping, the default is “sampling unit”. Ungrouped studies say “samples”. This changes only the wording. The assignments still come from `blocks.tsv`. The figure describes how many of every 100 reads would have to move for two results to match.
 
 PROBE starts with the study design and sampling depth. Only finished main pipelines contribute. Failed, empty and stress runs remain available in **Supporting detail**, along with the variance shares, read-sampling variation estimated from split halves, and pipeline inventory. Use **Copy results**, **Copy legend** and **Download figure** to reuse the study-specific text and SVG offline.
 

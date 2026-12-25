@@ -44,7 +44,7 @@ def demo(output, expected=None):
                         counts.append(
                             dict(
                                 run=run,
-                                sample=f"Site-{i + 1}",
+                                sample=f"Sample-{i + 1}",
                                 feature=feature,
                                 count=value,
                             )

@@ -48,6 +48,80 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 .workflow #details summary{font-size:16px}
 #conclusion table{font-size:15px}#conclusion td:not(:first-child),#conclusion th:not(:first-child){text-align:right}
 @media(max-width:700px){.workflow #intro{grid-template-columns:1fr}#studyStats{display:grid;grid-template-columns:1fr 1fr 1fr}#studyStats strong{font-size:17px}.workflow #intro label{grid-template-columns:auto 1fr;align-items:center;gap:10px}.workflow #intro select{min-width:0}#studyStats>div:last-child{grid-column:span 2}.workflow #results{padding:12px}}
+#yourSamples .figureHead{align-items:center}
+#yourSamples select{max-width:min(100%,390px);font-size:14px}
+#yourSamples :is(td,th){vertical-align:middle}
+#sampleRows table{table-layout:fixed}
+#sampleRows :is(td,th){white-space:normal;overflow-wrap:anywhere}
+#sampleRows :is(td,th):first-child{width:19%;font-weight:650}
+#sampleRows :is(td,th):nth-child(2){width:16%}
+#sampleRows :is(td,th):is(:nth-child(3),:nth-child(4)){width:12%;text-align:center}
+#sampleRows .flagged{background:#fff4df}
+#sampleRows .flagged td:first-child{box-shadow:inset 4px 0 #b35520}
+#sampleRows .flagged td:nth-child(3){font-weight:750;color:#8b4018}
+#pairGrid td{text-align:center;min-width:55px;border:1px solid white}
+#pairGrid th{z-index:1}
+#pairGrid tbody th{position:sticky;top:auto;left:0;white-space:normal;overflow-wrap:anywhere;min-width:100px;max-width:210px}
+#pairGrid thead th{z-index:2}
+#pairGrid thead th:first-child{left:0;z-index:3}
+#pairGrid.dense thead th:not(:first-child){writing-mode:vertical-rl;white-space:normal;overflow-wrap:anywhere;max-height:200px}
+#pairGrid.dense td{min-width:44px;padding:7px 5px}
+#pairGrid table{border-spacing:1px}
+#pairSearch button{background:#edf3f6;color:#16445b;border:0;border-radius:6px;padding:8px 12px;cursor:pointer}
+#pairSearch button:disabled{opacity:.45;cursor:default}
+#pairSearch{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#pairSearch input{max-width:100%}
+.scale{display:inline-block;background:linear-gradient(90deg,hsl(174 51% 96%),hsl(174 51% 25%));width:90px;height:10px;border-radius:3px;margin:0 6px}
+@media(max-width:700px){
+ #yourSamples{padding:12px}
+ #yourSamples .figureHead>*{max-width:100%;min-width:0}
+ #sampleRows table,#sampleRows tbody{display:block}
+ #sampleRows thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+ #sampleRows tr{display:grid;grid-template-columns:1.3fr 1fr 1fr;padding:8px;border-bottom:1px solid #dce6eb}
+ #sampleRows .flagged td:first-child{padding-left:8px}
+ #sampleRows td:nth-child(n){width:auto;border:none;padding:3px;box-shadow:none}
+ #sampleRows td:is(:first-child,:last-child){grid-column:1/-1}
+ #sampleRows td[data-label]::before{display:block;content:attr(data-label);font-size:12px;color:#456272}
+}
+#sequences h1,#sequences h3{margin:0}
+#sequences .controls{border-top:1px solid #dce6eb;margin:9px 0;padding-top:12px}
+#sequences :is(label,select,input){min-width:0;max-width:100%;margin:0}
+#sequences select,#sequences input{font-size:14px}
+#sequenceSample{width:min(320px,100%)}
+#sequenceDepth{margin:10px 0 18px}
+#sequenceControls{border-top:1px solid #dce6eb;margin-top:14px;padding-top:12px}
+#sequenceRows :is(td,th){text-align:right}
+#sequenceRows th{white-space:normal;min-width:95px;z-index:2}
+#sequenceRows :is(th,td):first-child{text-align:left;position:sticky;left:0;min-width:110px;max-width:250px;overflow-wrap:anywhere;white-space:normal}
+#sequenceRows th:first-child{z-index:3}
+#sequenceRows td:first-child{background:#f6fafb;font-weight:600}
+#markerKey{display:flex;gap:5px 14px;flex-wrap:wrap}
+#markerKey span{white-space:nowrap}
+#markerKey i,.workflowMean{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:5px}
+#sequencePlot{margin:15px 0 8px;font-size:13px}
+.seqLine{display:grid;grid-template-columns:minmax(124px,22%) 1fr 145px;gap:16px;align-items:center;min-height:32px;border-bottom:1px solid #eaf0f2}
+.seqLine:hover{background:#f5f9fa}
+.seqLine>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seqLine>span:last-child{text-align:right}
+.seqAxis{font-size:12px;color:#476273;min-height:25px}
+.seqTrack{position:relative;height:100%;}
+.seqAxis .seqTrack{background:none;border:none}
+.seqTrack>*{position:absolute;top:50%;transform:translate(-50%,-50%)}
+.seqTrack .sdBar{height:3px;background:#8197a6;transform:translateY(-50%)}
+.sdBar:before,.sdBar:after{content:"";height:10px;width:1px;background:#566d7b;position:absolute;top:-4px}
+.sdBar:after{right:0}
+.seqMean{width:4px;height:19px;background:#112f42}
+.workflowMean{outline:1px solid white;cursor:help}
+@media(max-width:700px){
+ #sequences{padding:12px}
+ #sequenceRows :is(th,td):first-child{max-width:126px}
+ #sequences label{width:100%}
+ #sequences select,#sequences input{width:100%}
+ .seqLine{grid-template-columns:1fr auto;gap:2px 8px;padding:5px 0}
+ .seqTrack{grid-column:1/-1;grid-row:2;height:29px;margin:0 21px}
+ .seqAxis .seqTrack{height:20px}
+ #markerKey{font-size:12px}
+}
 </style>
 <header id="head"></header>
 <main>
@@ -60,13 +134,41 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
 
 <p id="scope" class="small"></p></div></section>
+<section id="sequences" hidden>
+<div class="figureHead"><h1>How much does each sequence change?</h1><label>Sample<select id="sequenceSample"></select></label></div>
+<div class="controls"><label>Show<select id="sequenceMetric"><option value="2">Estimated relative abundance</option><option value="1">Sampled counts</option></select></label>
+<label id="sequenceResolution">Count sequences<select id="sequenceView"></select></label></div>
+<p class="small" id="sequenceDepth"></p>
+<div class="figureHead"><h3 id="sequenceTitle"></h3><div id="markerKey" class="small"></div></div>
+<div id="sequencePlot"></div>
+<p class="small">SD here is the spread across pipelines. It is not a standard error.</p>
+<div class="figureHead" id="sequenceControls">
+<label>Search sequences<input id="sequenceQuery" type="search" placeholder="Sequence ID or name"></label>
+<label>Sort by<select id="sequenceSort"><option value="mean">Highest mean relative abundance</option><option value="sd">Largest SD</option></select></label>
+</div>
+<p id="sequenceHelp" class="small"></p>
+<div id="sequenceRows" class="wrap"></div>
+</section>
 <section id="results" hidden>
-<div class="figureHead"><h1>Estimated relative abundance</h1><button id="saveFigure">Download SVG</button></div>
+<div class="figureHead"><h1>The whole sample in one number</h1><button id="saveFigure">Download SVG</button></div>
 <p class="small" id="readDefinition"></p>
 <p id="resultLead"></p><div id="figure"></div>
 <div class="small figureFoot"><span>Bars show averages · Dots show samples or sample pairs</span><span id="mergeHint"></span></div>
 <details id="legendPanel"><summary>Figure legend</summary><p id="legend"></p><p id="mergingLimit"></p><button id="copyLegend">Copy legend</button></details>
 <details id="textPanel"><summary>Results paragraph</summary><p id="paragraph"></p><button id="copyResults">Copy results</button></details>
+</section>
+<section id="yourSamples" hidden>
+<div class="figureHead"><h2>Your samples</h2><select id="sampleView" aria-label="Sequence comparison"></select></div>
+<p class="small" id="sampleScale"></p>
+<div class="wrap" id="sampleRows"></div>
+<p id="flagKey" class="small" hidden>Highlighted samples change at least as much when switching workflow as they differ from their closest compared sample.</p>
+<h3>How different are the samples?</h3>
+<p id="pairNote" class="small"></p>
+<div id="pairSearch" hidden>
+<label>Find a pair<input type="search" id="pairQuery" placeholder="Sample name or ID"></label>
+<button id="pairBack">Previous</button><span id="pairCount" class="small" aria-live="polite"></span><button id="pairNext">Next</button>
+</div>
+<div id="pairGrid" class="wrap"></div><div id="pairList" class="wrap"></div>
 </section>
 <section class="overview"><div class="compare"><div><h3 id="exactTitle" hidden>Every different sequence counted separately</h3><div id="overview" class="wrap"></div></div>
 <div id="mergedPanel" hidden><h3>Near-identical sequences counted as one (97%)</h3><div id="mergedOverview" class="wrap"></div></div></div>
@@ -120,7 +222,11 @@ function panel(title,desc,key,rows,open=false){
  const box=el("details");box.open=open&&!report.settings.workflows;const wrap=el("div");wrap.className="wrap";
  const fields=Object.keys(rows[0]).filter(k=>k!=="dataset");
  box.append(el("summary",title),el("p",desc),wrap,el("small","Preview up to 100 rows. Full table · "+key+".tsv"));
- table(wrap,fields.map(nice),rows.slice(0,100).map(r=>fields.map(k=>r[k])));
+ table(wrap,fields.map(nice),rows.slice(0,100).map(r=>fields.map(k=>{
+   if(k==="sample"||k==="other_sample")return sampleName(r[k]);
+   if(k==="empty_samples"&&r[k])return String(r[k]).split(";").map(sampleName).join("; ");
+   return r[k];
+ })));
  $("panels").append(box)
 }
 function taxonPage(d,pick){
@@ -200,7 +306,7 @@ function taxonPage(d,pick){
    if(cells.length){
      box.append(el("p","Ranges include zeros across finished main runs. Relative abundance uses assigned counts. Both SDs use the same reference within a sample. The ratio requires both halves for every run with a measurable log ratio and a nonzero split SD."));
      const percent=v=>v===""?"—":decimal(100*v)+"%";
-     show("How much did this feature change by sample?",["Sample","Count range","Relative abundance range","Detected / runs","Sample zeros","Absent from run","Detection agreement","Reference size","Log₂ SD","Usable splits","Split SD","SD ratio"],cells.slice(0,100).map(r=>[r.sample,r.count_min.toLocaleString("en-US")+" – "+r.count_max.toLocaleString("en-US"),percent(r.relative_min)+" – "+percent(r.relative_max),r.detected+" / "+r.finished,r.observed_zero,r.not_represented,r.pair_agreement===""?"—":pct(100*r.pair_agreement),r.reference_size,r.log2_sd,r.usable_splits,r.split_sd,r.sd_ratio]));
+     show("How much did this feature change by sample?",["Sample","Count range","Relative abundance range","Detected / runs","Sample zeros","Absent from run","Detection agreement","Reference size","Log₂ SD","Usable splits","Split SD","SD ratio"],cells.slice(0,100).map(r=>[sampleName(r.sample),r.count_min.toLocaleString("en-US")+" – "+r.count_max.toLocaleString("en-US"),percent(r.relative_min)+" – "+percent(r.relative_max),r.detected+" / "+r.finished,r.observed_zero,r.not_represented,r.pair_agreement===""?"—":pct(100*r.pair_agreement),r.reference_size,r.log2_sd,r.usable_splits,r.split_sd,r.sd_ratio]));
    }
    if(report.settings.workflows)box.append(el("small","Limited preview. See cell_variability.tsv for all samples and cell_components.tsv for workflow and setting contributions when estimable."));
    const valid=runs.filter(r=>r[4]!==""&&r[5]!=="").sort((a,b)=>a[4]-b[4]);

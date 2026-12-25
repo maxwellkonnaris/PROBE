@@ -20,13 +20,18 @@ NOTE = (
     "at a 5% BH cutoff about 5% of splits or fewer should produce any finding. "
     "0% does not show that a pipeline can detect real differences. "
     "Splits overlap, so this is a diagnostic, not an exact error rate. Percentages and means "
-    "use successful tests only. A blank means no successful tests. Samples from the same sampling unit "
-    "stay together, but the test treats samples as independent."
+    "use successful tests only. A blank means no successful tests."
 )
 
 
-def note(options):
-    return NOTE.replace("sampling unit", options.get("block_name", "sampling unit"))
+def note(options, blocks):
+    if not blocks:
+        return NOTE
+    unit = options.get("block_name", "sampling unit")
+    return (
+        NOTE
+        + f" Samples from the same {unit} stay together, but the test treats samples as independent."
+    )
 
 
 def splits(samples, blocks, requested, seed):
@@ -383,6 +388,6 @@ def saved(root, output, requested, group, threads=1, block_name=None):
             "Random split check",
             dict(requested=requested, group=group or "All samples"),
             {"null_splits": results.pop("null_splits"), **results},
-            [r["message"] for r in plans] + [note(opts)],
+            [r["message"] for r in plans] + [note(opts, blocks)],
             dict(**opts, aldex=env, counts_sha256=lock["products"]["counts.tsv"]),
         )

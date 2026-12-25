@@ -126,6 +126,10 @@ def summary(rows, sources, conclusions, missing=()):
                 key=key,
                 mean=float(avg),
                 values=[round(v, 5) for v in pts],
+                members=[
+                    (v["sample"], v["other_sample"], v["difference_pct"])
+                    for v in values
+                ],
             )
         )
     categories = defaultdict(lambda: [[], [], []])

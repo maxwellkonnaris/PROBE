@@ -91,7 +91,12 @@ function drawFigure(views,configs,dataset){
        if(!row){label(x,y+5,"Unavailable");return}
        rect(x,y-6,length,12,"#edf3f6");
        rect(x,y-6,length*row.mean/100,12,colors[i]);
-       row.values.forEach((v,j)=>shape("circle",{cx:x+length*v/100,cy:y+((j%5)-2)*1.55,r:3.4,stroke:"white","stroke-width":0.8,fill:"#112e40"}));
+       row.values.forEach((v,j)=>{
+         const dot=shape("circle",{cx:x+length*v/100,cy:y+((j%5)-2)*1.55,r:3.4,stroke:"white","stroke-width":0.8,fill:"#112e40"});
+         const [id,other]=row.members[j], title=document.createElementNS(ns,"title");
+         title.textContent=sampleName(id)+(other?" and "+sampleName(other):"")+" · "+percent(v);
+         dot.append(title);
+       });
        label(x+length+9,y+5,percent(row.mean),14,colors[i],true);
      });
      y+=compact?27:31+extra/2;
@@ -153,6 +158,209 @@ function copyText(id,button){
  };
 }
 if(report.settings.workflows)matchMedia("(max-width: 760px)").addEventListener("change",()=>render(false));
+const sampleLabels=new Map(Object.entries(p.sample_labels||{}));
+const sampleName=id=>sampleLabels.has(id)?sampleLabels.get(id)+" ("+id+")":id;
+const per100=v=>v==null?"Unavailable":v>0&&v<0.05?"<0.1":String(Number(v.toFixed(1)));
+function pairTable(pairs){
+ const pageSize=50,query=$("pairQuery");
+ let page=0, matches=pairs;
+ function show(){
+   const start=page*pageSize;
+   const rows=matches.slice(start,start+pageSize).map(([a,b,x])=>[sampleName(a),sampleName(b),per100(x)]);
+   table($("pairList"),["Sample","Compared with","Difference per 100"],rows);
+   $("pairCount").textContent=rows.length?(start+1)+"–"+(start+rows.length)+" of "+matches.length:"No matching pairs";
+   $("pairBack").disabled=page===0;
+   $("pairNext").disabled=start+rows.length>=matches.length;
+ }
+ query.value="";
+ query.oninput=()=>{
+   const term=query.value.toLowerCase().trim();
+   matches=term?pairs.filter(([a,b])=>[a,b].some(id=>sampleName(id).toLowerCase().includes(term))):pairs;
+   page=0;show();
+ };
+ $("pairBack").onclick=()=>{page--;show()};
+ $("pairNext").onclick=()=>{page++;show()};
+ show();
+}
+function heatmap(ids,pairs){
+ const distances=new Map(ids.map(id=>[id,new Map()]));
+ for(const [a,b,x] of pairs){
+   distances.get(a).set(b,x);
+   distances.get(b).set(a,x);
+ }
+ const grid=$("pairGrid"),matrix=el("table"),header=matrix.createTHead().insertRow();
+ grid.classList.toggle("dense",ids.length>6||ids.some(id=>sampleName(id).length>15));
+ header.append(el("th","Sample"));
+ for(const id of ids){
+   const th=el("th",sampleName(id));th.scope="col";header.append(th);
+ }
+ const body=matrix.createTBody();
+ for(const id of ids){
+   const row=body.insertRow(),th=el("th",sampleName(id));th.scope="row";row.append(th);
+   for(const other of ids){
+     const x=distances.get(id).get(other),cell=row.insertCell();
+     cell.textContent=id===other?"—":x==null?"N/A":per100(x);
+     cell.title=sampleName(id)+" and "+sampleName(other)+" · "+(id===other?"Same sample":per100(x));
+     if(x==null)continue;
+     cell.style.backgroundColor="hsl(174 51% "+(96-.71*x)+"%)";
+     cell.style.color=x>=70?"white":"#09232b";
+   }
+ }
+ grid.replaceChildren(matrix);
+}
+function amount(x,metric){
+ const value=metric===2?100*x:x;
+ return value.toLocaleString("en-US",value&&value<0.01?{maximumSignificantDigits:3}:{maximumFractionDigits:2})+(metric===2?"%":"");
+}
+function meanSD(row,metric){
+ const [mean,sd]=row[metric];
+ return amount(mean,metric)+" ± "+amount(sd,metric);
+}
+function sequencePlot(rows,metric,workflows,sample){
+ const plot=$("sequencePlot"),key=$("markerKey"),lineColor=["#08756b","#4762bb","#b35520","#864696","#867621","#286383"];
+ plot.replaceChildren();
+ key.replaceChildren(el("span","┃ Mean   ├─┤ ± SD"));
+ workflows.forEach((name,i)=>{
+   const item=el("span",name),dot=el("i");
+   dot.style.background=lineColor[i%lineColor.length];item.prepend(dot);key.append(item);
+ });
+ $("sequenceTitle").textContent="Most abundant sequences · "+rows.length;
+ const data=rows.map(row=>row[metric]);
+ const low=Math.min(0,...data.map(([mean,sd])=>mean-sd));
+ const top=Math.max(...data.map(([mean,sd,,,,means])=>Math.max(mean+sd,...means)))||1;
+ const scale=10**Math.floor(Math.log10(top/4));
+ const step=Math.ceil(top/4/scale)*scale,high=4*step;
+ const grid=[0,1,2,3,4].map(i=>100*(i*step-low)/(high-low)+"%");
+ const position=x=>100*(x-low)/(high-low)+"%";
+ function line(name,value){
+   const row=el("div"),track=el("div"),label=el("span",name);
+   row.className="seqLine";track.className="seqTrack";label.title=name;
+   row.append(label,track,el("span",value));plot.append(row);
+   return track;
+ }
+ const axis=line("Sequence","Mean ± SD");
+ axis.parentNode.classList.add("seqAxis");
+ for(let i=0;i<=4;i++){
+   const tick=el("span",amount(i*step,metric));tick.style.left=grid[i];axis.append(tick);
+ }
+ for(const row of rows){
+   const [mean,sd,,,,means]=row[metric],track=line(row[0],meanSD(row,metric));
+   if(row[0].length>32){
+     const label=track.previousElementSibling;
+     label.textContent=(rows.indexOf(row)+1)+". "+row[0].slice(0,8)+"…"+row[0].slice(-6);
+   }
+   track.title=sample+" · "+row[0]+" · "+meanSD(row,metric);
+   track.style.background=grid.map(x=>"linear-gradient(#dce6eb,#dce6eb) "+x+" 0 / 1px 100% no-repeat").join(",");
+   const bar=el("span"),center=el("span");
+   bar.className="sdBar";bar.style.left=position(mean-sd);bar.style.width=200*sd/(high-low)+"%";
+   center.className="seqMean";center.style.left=position(mean);track.append(bar,center);
+   means.forEach((x,i)=>{
+     const dot=el("span");dot.className="workflowMean";
+     dot.style.background=lineColor[i%lineColor.length];dot.style.left=position(x);
+     dot.style.top=50+(i-(means.length-1)/2)*Math.min(28,72/means.length)+"%";
+     dot.title=sample+" · "+row[0]+" · "+workflows[i]+" · "+amount(x,metric);
+     track.append(dot);
+   });
+ }
+}
+function sequenceSection(d,views){
+ const sets=[p.sequences?.[d],p.merged_sequences?.[d]];
+ $("sequences").hidden=!sets[0];
+ if(!sets[0])return;
+ const select=$("sequenceSample"),metric=$("sequenceMetric"),resolution=$("sequenceView");
+ const search=$("sequenceQuery"),sort=$("sequenceSort"),previous=select.value;
+ const ids=Object.keys(sets[0].samples);
+ select.replaceChildren(...ids.map(id=>new Option(sampleName(id),id)));
+ if(ids.includes(previous))select.value=previous;
+ resolution.replaceChildren(...views.map((v,i)=>new Option(v.name,i)));
+ $("sequenceResolution").hidden=!sets[1];
+ resolution.selectedIndex=sets[1]?$("sampleView").selectedIndex:0;
+ if(select.dataset.study!==d){search.value="";select.dataset.study=d}
+ function show(){
+   const data=sets[resolution.selectedIndex]||sets[0],s=select.value,m=Number(metric.value);
+   const rows=[...data.samples[s]].sort((a,b)=>b[2][0]-a[2][0]);
+   const name=sampleName(s),[mean,sd]=p.sample_depths[d][s];
+   $("sequenceDepth").textContent=name+" · Sampling depth "+amount(mean,1)+" ± "+amount(sd,1)+" assigned reads (mean ± SD).";
+   sequencePlot(rows.slice(0,15),m,data.workflows,name);
+   function list(){
+     const term=search.value.trim().toLowerCase();
+     const entries=rows.filter(row=>row[0].toLowerCase().includes(term));
+     if(sort.value==="sd")entries.sort((a,b)=>b[m][1]-a[m][1]);
+     $("sequenceHelp").textContent=entries.length+" of "+rows.length+" sequences. SD / mean and variance shares use "+(m===2?"relative abundance":"counts")+". A dash means zero mean or zero variance.";
+     const share=x=>x===""?"—":percent(x);
+     table($("sequenceRows"),["Sequence","Count, mean ± SD","Relative abundance, mean ± SD","SD / mean","% from workflow","% from settings"],entries.map(row=>{
+       const [,,ratio,between,within]=row[m];
+       return [row[0],meanSD(row,1),meanSD(row,2),ratio===""?"—":decimal(ratio),share(between),share(within)];
+     }));
+     $("sequenceRows").scrollTop=0;
+   }
+   sort.onchange=list;search.oninput=list;list();
+ }
+ select.onchange=metric.onchange=show;
+ resolution.onchange=()=>{$("sampleView").selectedIndex=resolution.selectedIndex;$("sampleView").onchange()};
+ const updateSamples=$("sampleView").onchange;
+ $("sampleView").onchange=()=>{resolution.selectedIndex=$("sampleView").selectedIndex;updateSamples();show()};
+ show();
+}
+function sampleSection(d,views){
+ const depths=new Map(Object.entries(p.sample_depths?.[d]||{}));
+ const sampling=new Map((p.sampling||[]).map(r=>[r.sample,r.analyzed]));
+ const ids=[...new Set([...depths.keys(),...sampling.keys()])];
+ $("yourSamples").hidden=!ids.length;
+ if(!ids.length)return;
+ const select=$("sampleView"),previous=select.value;
+ select.replaceChildren(...views.map((v,i)=>new Option(v.name,i)));
+ select.hidden=views.length<2;
+ if(previous==="1"&&views.length>1)select.value=previous;
+ function show(){
+   const points=views[select.selectedIndex]?.a||new Map(),pairs=[],nearest=new Map();
+   const values=k=>new Map((points.get(k)?.members||[]).map(([s,_,v])=>[s,v]));
+   const workflow=values("workflows"),settings=values("settings");
+   function consider(id,other,x){
+     if(!nearest.has(id)||x<nearest.get(id).x)nearest.set(id,{other,x});
+   }
+   for(const row of points.values())for(const item of row.members){
+     const [a,b,x]=item;
+     if(!b)continue;
+     pairs.push(item);consider(a,b,x);consider(b,a,x);
+   }
+   const partial=pairs.length<ids.length*(ids.length-1)/2;
+   const unit=sampling.size?(report.settings.amplicon_length?"read pairs analyzed":"reads analyzed"):"assigned reads (mean ± SD)";
+   $("sampleScale").textContent="Changes are shown per 100 reads. Sampling depth shows "+unit+".";
+   const rows=ids.map(id=>{
+     const x=workflow.get(id),match=nearest.get(id);
+     const depth=sampling.has(id)?decimal(sampling.get(id)):depths.has(id)?depths.get(id).map(x=>amount(x,1)).join(" ± "):"Unavailable";
+     const change=x==null?"No workflow comparison.":"Switching workflow changes "+per100(x)+" of every 100 reads.";
+     const near=match?"Its closest "+(partial?"compared ":"")+"sample, "+sampleName(match.other)+", differs by "+per100(match.x)+(x==null?" of every 100 reads.":"."):ids.length===1?"There is no other sample.":"No sample pair was compared.";
+     return [sampleName(id),depth,per100(x),per100(settings.get(id)),change+" "+near];
+   });
+   const headers=["Sample","Sampling depth","Switch workflow","Change settings","What changed?"];
+   table($("sampleRows"),headers,rows);
+   let highlighted=false;
+   $("sampleRows").querySelectorAll("tbody tr").forEach((tr,i)=>{
+     const id=ids[i];
+     for(let j=1;j<=3;j++)tr.cells[j].dataset.label=headers[j];
+     if(workflow.has(id)&&nearest.has(id)&&workflow.get(id)>=nearest.get(id).x){
+       tr.classList.add("flagged");highlighted=true;
+     }
+   });
+   $("flagKey").hidden=!highlighted;
+   const large=ids.length>30, note=$("pairNote");
+   $("pairSearch").hidden=!large||!pairs.length;
+   $("pairList").hidden=!large||!pairs.length;
+   $("pairGrid").hidden=large||!pairs.length;
+   if(!pairs.length){
+     note.textContent=ids.length===1?"One sample. No pairs to compare.":"No pairwise differences were saved for these samples.";return;
+   }
+   note.textContent="0 identical";
+   if(!large){const scale=el("span");scale.className="scale";note.append(scale)}
+   else note.append(" · ");
+   note.append("100 nothing shared");
+   if(partial)note.append(". Only saved comparisons are used. "+(large?"Other pairs are omitted.":"N/A means the pair was not compared."));
+   if(large)pairTable(pairs);else heatmap(ids,pairs);
+ }
+ select.onchange=show;show();
+}
 function results(d,pick){
  const info=report.summary.studies?.[d],base=p.figure?.[d],merged=p.merged_figure?.[d];
  const genus=d.endsWith(" · genus"), noun=genus?"genera":"sequences";
@@ -172,6 +380,8 @@ function results(d,pick){
    }
    views.push({...data,name,a,b});
  }
+ sampleSection(d,views);
+ sequenceSection(d,views);
  $("results").hidden=!info?.samples||!base?.points.length&&!base?.categories.length;
  $("studyStats").replaceChildren();
  $("studyStats").hidden=!info?.samples;

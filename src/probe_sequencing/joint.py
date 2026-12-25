@@ -1235,7 +1235,35 @@ def report_profiles(sections):
     return {d: list(features.items()) for d, features in lookup.items()}, tested
 
 
-def report(root, summary, opts, sections):
+def sequence_summary(sections, prefix):
+    """Keep the offline table compact. Rows share the same workflow order."""
+    data = {}
+    for row in sections.get(prefix + "cell_variability", []):
+        d, sample = row["dataset"], row["sample"]
+        dataset = data.setdefault(d, {"samples": {}, "workflows": []})
+        fields = [row["feature"]]
+        for metric in ("count", "relative"):
+            means = json.loads(row[metric + "_workflow_means"])
+            if not dataset["workflows"]:
+                dataset["workflows"] = list(means)
+            fields.append(
+                [
+                    row[metric + "_" + key]
+                    for key in (
+                        "mean",
+                        "sd",
+                        "sd_over_mean",
+                        "workflow_pct",
+                        "settings_pct",
+                    )
+                ]
+                + [[means[w] for w in dataset["workflows"]]]
+            )
+        dataset["samples"].setdefault(sample, []).append(fields)
+    return data
+
+
+def report(root, summary, opts, sections, labels=None):
     from . import reports
 
     summary["pipelines"] = sum(r["role"] == "choice" for r in sections["design"])
@@ -1244,6 +1272,7 @@ def report(root, summary, opts, sections):
     from . import effects, study
 
     for prefix in ("", "merged_"):
+        detail[prefix + "sequences"] = sequence_summary(sections, prefix)
         detail[prefix + "figure"] = effects.summary(
             sections.get(prefix + "effect_points", []),
             sections.get(prefix + "taxon_sources", []),
@@ -1325,6 +1354,25 @@ def report(root, summary, opts, sections):
                 for r in (sorted(items, key=lambda x: -x[key]) if key else items)[:100]
             ]
     if opts.get("workflows"):
+        detail["sample_depths"] = defaultdict(dict)
+        for row in sections.get("sample_depth", []):
+            detail["sample_depths"][row["dataset"]][row["sample"]] = [
+                row["depth_mean"],
+                row["depth_sd"],
+            ]
+        ids = {s for samples in detail["sample_depths"].values() for s in samples}
+        ids.update(r["sample"] for r in sections.get("sampling", []))
+        detail["sample_labels"] = {s: v for s, v in (labels or {}).items() if s in ids}
+        if set(labels or {}) - ids:
+            summary["warnings"].append(
+                "Some names did not match samples in the report. Check the sample column in your names file."
+            )
+        unit = opts.get("block_name", "sampling unit")
+        weighting = (
+            f"Each {unit} has equal weight after averaging its samples."
+            if sections.get("blocks")
+            else "Each sample has equal weight."
+        )
         priority = {
             d: {f for f, v in items if v[0] is not None}
             for d, items in detail["taxa"].items()
@@ -1436,7 +1484,7 @@ def report(root, summary, opts, sections):
             summary,
             {},
             [
-                f"Each workflow has equal weight. Within a workflow each finished main configuration has equal weight. Each {opts.get('block_name', 'sampling unit')} has equal weight after averaging its samples.",
+                f"Each workflow has equal weight. Within a workflow each finished main configuration has equal weight. {weighting}",
                 "Between compares workflow means. Within averages the workflow variances. Each setting share uses its own workflow variance as denominator. Interactions are the remainder after the individual settings. A dash means zero total spread.",
                 "Shares describe surviving main runs only. Failures can bias them. Uneven grids use symmetric orthogonalization. Confounded settings remain unresolved. Stress runs never enter the primary comparison.",
                 "Matched size is the mean absolute change between otherwise identical settings. Count distance sums absolute differences. Composition uses half their sum on proportions. Split noise is shown in percentage points of total variance, never subtracted. Detection, richness, zeros and findings use half-depth diagnostics.",

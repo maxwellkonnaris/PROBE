@@ -39,6 +39,22 @@ def records(folder, file, columns):
             yield r
 
 
+def sample_labels(folder):
+    labels = {}
+    if not folder:
+        return labels
+    files = [name for name in ("names.tsv", "names.csv") if (folder / name).is_file()]
+    if len(files) > 1:
+        raise ValueError("Supply only one of names.tsv and names.csv.")
+    for name in files:
+        for row in records(folder, name, "sample label"):
+            sample = row["sample"]
+            if sample in labels:
+                raise ValueError(f"Duplicate sample in {name}: {sample}")
+            labels[sample] = row["label"].strip()
+    return labels
+
+
 def imported(folder, joint=False):
     design = list(records(folder, "design.tsv", "run dataset"))
     for row in design:
@@ -903,6 +919,7 @@ def sensitivity(
         raise ValueError(
             "--finding-draws requires --joint, a case/control contrast and 20–10000 refits"
         )
+    display_names = sample_labels(folder) if workflows else {}
     inventory = []
     extra_tables = {}
     if workflows and not precomputed:
@@ -1297,7 +1314,7 @@ def sensitivity(
         )
         if null_splits:
             owners = {r["run"]: r["dataset"] for r in design}
-            summary["null_note"] = nulls.note(opts)
+            summary["null_note"] = nulls.note(opts, blocks)
             summary["null_plan"] = {
                 r["dataset"]: r["message"] for r in sections["null_plan"]
             }
@@ -1355,7 +1372,7 @@ def sensitivity(
             from .joint import report
 
             summary["warnings"] = warnings + joint_warnings
-            return report(root, summary, opts, sections)
+            return report(root, summary, opts, sections, display_names)
         summary["warnings"] = warnings
         plot = dict(
             decisions=sections["decisions"],
