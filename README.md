@@ -17,7 +17,7 @@ python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/head
 probe workbench
 ~~~
 
-If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The command is `probe`, the Python module is `probe_seq`, and the distribution is `probe-seq`.
+If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. Install this development build from GitHub or its wheel. The unrelated `probe` project on PyPI is a different application.
 
 Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. Try switching from feature counts to relative abundance, selecting workflow A, and searching for Maple. These are simulated counts for learning the interface.
 

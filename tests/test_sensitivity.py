@@ -3,7 +3,7 @@ from collections import Counter
 
 import pytest
 
-from probe_seq import (
+from probe_sequencing import (
     amplicons,
     cli,
     design,

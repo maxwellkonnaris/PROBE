@@ -3,7 +3,18 @@ from pathlib import Path
 
 import pytest
 
-from probe_seq import cli, pipelines, reports, workbench
+from probe_sequencing import cli, pipelines, reports, workbench
+
+
+def test_module_entrypoint(monkeypatch, capsys):
+    import runpy
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["probe", "--version"])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_module("probe_sequencing", run_name="__main__")
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.strip() == f"probe {cli.__version__}"
 
 
 def test_demo_and_replay(tmp_path, capsys):

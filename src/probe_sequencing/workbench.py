@@ -171,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({"error": "Local use only"}, 403)
         if self.command == "GET" and route.path == "/":
             return self.reply(
-                files("probe_seq").joinpath("workbench.html").read_bytes(), html=True
+                files("probe_sequencing").joinpath("workbench.html").read_bytes(), html=True
             )
         if not secrets.compare_digest(
             self.headers.get("X-PROBE", "").encode(), session.token.encode()

@@ -2,10 +2,10 @@ from math import comb
 
 import pytest
 
-from probe_seq import cli, reports, tables, workbench
+from probe_sequencing import cli, reports, tables, workbench
 
 np = pytest.importorskip("numpy")
-from probe_seq.benchmark import benchmark, sign_test
+from probe_sequencing.benchmark import benchmark, sign_test
 
 
 def put(path, text):

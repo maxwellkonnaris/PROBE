@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def asset(name):
-    return files("probe_seq").joinpath(name)
+    return files("probe_sequencing").joinpath(name)
 
 
 @contextmanager

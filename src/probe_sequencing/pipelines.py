@@ -24,7 +24,7 @@ def read_json(path, limit=2**20):
 
 
 def identity(spec):
-    package = files("probe_seq")
+    package = files("probe_sequencing")
     if getattr(sys, "frozen", False):
         code = reads.fingerprint(sys.executable)
     else:

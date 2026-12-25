@@ -25,7 +25,7 @@ jobs:
           probe replay tour -o repeated
           probe request docs/example.json --plan
           python -m zipfile -e dist/*.whl staging
-          python -m zipapp staging -m probe_seq.cli:entrypoint -c -o dist/probe.pyz
+          python -m zipapp staging -m probe_sequencing.cli:entrypoint -c -o dist/probe.pyz
           python dist/probe.pyz verify tour
           cp tour/report.html dist/example.html
           cp README.md dist/

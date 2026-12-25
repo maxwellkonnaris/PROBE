@@ -3,7 +3,7 @@ from collections import defaultdict
 
 import pytest
 
-from probe_seq import aldex, pipelines, reports, sensitivity, tables, workflows
+from probe_sequencing import aldex, pipelines, reports, sensitivity, tables, workflows
 
 np = pytest.importorskip("numpy")
 

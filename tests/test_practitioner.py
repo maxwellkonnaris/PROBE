@@ -5,7 +5,7 @@ from collections import Counter
 
 import pytest
 
-from probe_seq import (
+from probe_sequencing import (
     amplicons,
     design,
     pipelines,
@@ -271,7 +271,7 @@ def test_null_signs_are_not_reversals(tmp_path, monkeypatch):
 def test_ampliseq_split_and_clustered_results(tmp_path):
     import gzip
 
-    from probe_seq import ampliseq, reads
+    from probe_sequencing import ampliseq, reads
 
     for j in (1, 2):
         with gzip.open(tmp_path / f"r{j}.fq.gz", "wt") as f:

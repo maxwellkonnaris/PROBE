@@ -3,8 +3,8 @@ requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [project]
-name = "probe-seq"
-version = "0.1.0.dev1"
+name = "probe-sequencing"
+version = "0.1.0.dev2"
 description = "PROBE compares sequencing workflows and measures the stability of counts and findings"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -18,16 +18,16 @@ Repository = "https://github.com/maxwellkonnaris/PROBE"
 Issues = "https://github.com/maxwellkonnaris/PROBE/issues"
 
 [project.scripts]
-probe = "probe_seq.cli:entrypoint"
+probe = "probe_sequencing.cli:entrypoint"
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/probe_seq"]
+packages = ["src/probe_sequencing"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/probe_seq/", "LICENSE", "README.md", "CITATION.cff", "CHANGELOG.md", "docs/", "tests/", "pyproject.toml"]
+include = ["src/probe_sequencing/", "LICENSE", "README.md", "CITATION.cff", "CHANGELOG.md", "docs/", "tests/", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

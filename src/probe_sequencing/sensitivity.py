@@ -20,7 +20,7 @@ def catalog(assay):
     if assay not in ASSAYS:
         raise ValueError("Unknown assay")
     return json.loads(
-        files("probe_seq").joinpath(f"assay_{assay}.json").read_text("utf8")
+        files("probe_sequencing").joinpath(f"assay_{assay}.json").read_text("utf8")
     )
 
 
@@ -856,7 +856,7 @@ def sensitivity(
             import numpy as np
         except ImportError as exc:
             raise ImportError(
-                "Joint comparisons need NumPy. Install probe-seq."
+                "Joint comparisons need NumPy. Install the probe-sequencing wheel with dependencies."
             ) from exc
         env["numpy"] = np.__version__
     if case:

@@ -4,7 +4,7 @@ from itertools import product
 
 import pytest
 
-from probe_seq import (
+from probe_sequencing import (
     aldex,
     amplicons,
     design,
