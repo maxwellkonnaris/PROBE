@@ -76,7 +76,7 @@ jobs:
           else
             tar -xzf "$file" -C tools
           fi
-          python -c 'import os, pathlib; root = pathlib.Path("tools").resolve(); print(next(p for p in root.rglob("vsearch.exe" if os.name == "nt" else "vsearch") if p.is_file()).parent)' >> "$GITHUB_PATH"
+          python -c 'import os, pathlib; root = pathlib.Path("tools").resolve(); print(next(p for p in root.rglob("vsearch.exe" if os.name == "nt" else "bin/vsearch") if p.is_file()).parent)' >> "$GITHUB_PATH"
       - name: Test the installed wheel with VSEARCH
         run: |
           vsearch --version
