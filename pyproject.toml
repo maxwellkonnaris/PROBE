@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "probe-sequencing"
-version = "0.1.0"
+version = "0.1.1"
 description = "PROBE compares sequencing workflows and measures the stability of counts and findings"
 readme = "README.md"
 license = "GPL-3.0-only"

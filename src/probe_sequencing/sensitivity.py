@@ -1034,6 +1034,7 @@ def sensitivity(
                     da_draws,
                     gamma,
                     include_halves=joint,
+                    errors=errors,
                 )
             )
         if joint:

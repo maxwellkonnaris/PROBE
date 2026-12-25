@@ -159,6 +159,28 @@ def test_missing_main_result_keeps_surviving_configurations(tmp_path):
     } == {"two"}
 
 
+def test_finished_findings_exclude_failure_and_split_controls(tmp_path, monkeypatch):
+    src, dest = tmp_path / "inputs", tmp_path / "out"
+    fixture(src, fail=True, halves=True)
+    monkeypatch.setattr(aldex, "runtime", lambda: "fixture")
+
+    def fit(features, *args):
+        return (
+            [dict(feature=f, mean_log2_effect=1, p_adj_bh=0.01) for f in features],
+            {},
+            [],
+        )
+
+    monkeypatch.setattr(aldex, "compare", fit)
+    sensitivity.sensitivity(dest, src, case="b", control="a")
+    stable = list(tables.rows(dest / "conclusions.tsv"))
+    assert {r["feature"] for r in stable} == {"X", "rare"}
+    for row in stable:
+        assert row["conclusion"] == "Direction and BH significance retained"
+        assert row["significant"] == row["finished"] == "3"
+        assert row["failed"] == "1"
+
+
 def test_partial_factorial_keeps_all_finished_cells_and_controls(tmp_path):
     src = tmp_path / "inputs"
     fixture(src, fail=True, halves=True)

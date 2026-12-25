@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.1
+
+* Assess findings across finished main runs. Report failed and empty runs separately, distinguish nondetection from unavailable tests, and require at least two finished runs to assess stability.
+
 ## 0.1.0
 
 * Retain successful configurations after a failed or empty primary run. Report unresolvable setting effects explicitly and show coverage in the workflow selector and reports.

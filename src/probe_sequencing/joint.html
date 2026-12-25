@@ -53,6 +53,10 @@ for(const d of p.datasets||new Set((p.grid||[]).map(r=>r.dataset)))$("dataset").
 if(report.summary.mode==="Synthetic" && [...$("dataset").options].some(o=>o.value==="Synthetic 2"))$("dataset").value="Synthetic 2";
 for(const n of report.notes)$("notes").append(el("li",n));
 
+function findingSummary(r){
+ const evidence="Significant in "+r.significant+" of "+r.finished+" finished runs · "+r.failed+" failed"+(r.empty?" · "+r.empty+" empty":"");
+ return {feature:r.feature,conclusion:r.conclusion,evidence,not_detected:r.not_detected,unavailable:r.unavailable,minimum:r.minimum,maximum:r.maximum};
+}
 function panel(title,desc,key,rows,open=false){
  if(!rows.length)return;
  const box=el("details");box.open=open;const wrap=el("div");wrap.className="wrap";
@@ -84,7 +88,7 @@ function taxonPage(d,pick){
    const route=new URLSearchParams({dataset:d,taxon:f});
    const link=el("a","Link to this feature");link.href="#"+route;
    const box=$("profile");
-   box.append(el("h3",f),link,el("p","Detected in "+found+" of "+total+" pipelines. Counts ranged from "+decimal(lo)+" to "+decimal(hi)+"."+(report.settings.case?" Significant in "+hits+".":"")));
+   box.append(el("h3",f),link,el("p","Detected in "+found+" of "+total+" pipelines. Counts ranged from "+decimal(lo)+" to "+decimal(hi)+"."+(report.settings.case?" Significant in "+hits+" of "+total+" finished runs.":"")));
    if(!runs){
      box.append(el("p","Group-zero flags in "+flagged+" pipelines. See taxon_profiles.tsv for the full record."));
      return
@@ -239,9 +243,11 @@ function workflowView(d,pick,reset){
  const declared=levels.map(r=>({...r,usage:r.tier==="stress"?"Stress only":levels.filter(x=>x.workflow===r.workflow&&x.setting===r.setting&&x.tier==="main").length>1?"Varied":"Fixed"}));
  const stable=pick("stable");
  if(report.settings.case){
-   if(scope.length)$("evidence").textContent+=" "+stable.length+" features retained direction and significance in every main run. Check ALDEx3 coverage.";
-   panel("Which findings survived every main run?","Consistent direction and BH-adjusted p below 0.05 in all main runs.","conclusions",stable,true);
-   panel("Which findings varied?","Includes incomplete evidence and changes in significance.","conclusions",pick("conclusions").filter(r=>r.conclusion!=="Direction and BH significance retained"));
+   const finished=main.filter(r=>r.status==="finished").length;
+   const coverage=finished+" finished runs · "+main.filter(r=>r.status==="failed").length+" failed · "+main.filter(r=>r.status==="empty").length+" empty";
+   $("evidence").textContent+=" "+(finished<2?"At least two finished main runs are needed to assess stability.":stable.length+" features retained direction and significance across all finished main runs.")+" "+coverage+".";
+   panel("Which findings survived every finished main run?","Consistent direction and BH-adjusted p below 0.05 in all "+finished+" finished runs.","conclusions",stable.map(findingSummary),true);
+   panel("What happened to other findings?","Nondetection means no assigned counts in a finished run. Unavailable means a detected feature lacked a usable test.","conclusions",pick("conclusions").filter(r=>r.conclusion!=="Direction and BH significance retained").map(findingSummary));
    panel("ALDEx3 tests","Skipped tests remain unavailable.","conclusion_runs",pick("conclusion_runs"))
  }
  panel("How far apart were the workflows?","Means over the finished main settings. A read can contribute to both a loss and a gain in the absolute count sum.","workflow_distances",size,true);
@@ -334,7 +340,7 @@ function render(reset){
  panel("ALDEx3 coverage","Finding shares use only features significant in at least one estimation pipeline (BH-adjusted p below 0.05). Detection covers every feature. Log₂ effects require a common tested panel. Failed tests stay unavailable.","finding_coverage",pick("finding_coverage"),["effects","findings"].includes(m));
  panel("Which biological resamples were usable?","The selected finding panel stays fixed. Detection states can change on resampling. Numerical effects require every common feature. Draws with zero variation have no percentage split.","finding_bootstrap",pick("finding_bootstrap"));
  panel("What changed each feature?","Only features with variable effects or finding states appear. See pipeline_effects.tsv for the individual fits.","feature_findings",pick("feature_findings"));
- panel("Direction and significance","Only estimation pipelines contribute to these labels.","conclusions",pick("conclusions"));
+ panel("Direction and significance","Only finished estimation pipelines contribute. Failed and empty runs are counted separately.","conclusions",pick("conclusions").map(findingSummary));
  panel("How many reads were analyzed?","The same sampled fragments enter all pipelines for each library.","sampling",p.sampling||[]);
  panel("Split coverage","Inspect low-depth halves before interpreting a noise estimate.","split_depth",pick("split_depth").sort((a,b)=>a.min_half_depth-b.min_half_depth));
  panel("Pipeline settings","Use run IDs to look up all settings in pipeline_options.tsv.","pipeline_options",pick("pipeline_options"));

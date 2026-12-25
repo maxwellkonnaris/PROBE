@@ -1037,14 +1037,14 @@
       $("survival").hidden=!fits.length;
       if(fits.length){
         $("contrast").textContent="ALDEx3 · "+o.case+" minus "+o.control+" · γ = "+o.gamma+" · "+fits.filter(r=>r.status==="tested").length+" of "+fits.length+" choice runs tested. Log₂ effect range and BH-adjusted p < 0.05 within each run. Counts are correlated sensitivity checks, not independent replications.";
-        table("conclusions",["Feature","Conclusion","Tested / planned","Positive","Negative","BH < 0.05","Min effect","Max effect"],p.conclusions.filter(r=>r.dataset===dataset).map(r=>[r.feature,r.conclusion,r.tested+" / "+r.planned,r.positive,r.negative,r.significant,num(r.minimum),num(r.maximum)]));
+        table("conclusions",["Feature","Conclusion","Significant / finished","Failed","Empty","Not detected","Test unavailable","Positive","Negative","Min effect","Max effect"],p.conclusions.filter(r=>r.dataset===dataset).map(r=>[r.feature,r.conclusion,r.significant+" / "+r.finished,r.failed,r.empty,r.not_detected,r.unavailable,r.positive,r.negative,num(r.minimum),num(r.maximum)]));
         const feature=$("taxon");
         feature.replaceChildren(...p.conclusions.filter(r=>r.dataset===dataset).map(r=>new Option(r.feature,r.feature)));
         feature.onchange=()=>{
           const rows=new Map(p.effects.filter(v=>v[0]===dataset&&v[1]===feature.value).map(v=>[v[2],v]));
           table("byRun",["Run","Method","Setting","Mean log₂ effect","BH-adjusted p","Result"],fits.map(r=>{
             const v=rows.get(r.run),valid=v&&v[3]!==""&&v[4]!=="";
-            return [r.run,r.tool,r.setting,num(v?.[3]),num(v?.[4]),!valid?"Unavailable":v[4]<.05?"BH < 0.05":"BH ≥ 0.05"]
+            return [r.run,r.tool,r.setting,num(v?.[3]),num(v?.[4]),!v&&r.status==="tested"?"Not detected":!valid?"Unavailable":v[4]<.05?"BH < 0.05":"BH ≥ 0.05"]
           }))
         };feature.onchange();
         table("daRuns",["Run","Step","Method","Setting","Status","Reason"],fits.map(r=>[r.run,r.step,r.tool,r.setting,r.status,r.reason]));

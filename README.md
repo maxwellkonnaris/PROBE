@@ -4,16 +4,16 @@
 
 **Would your finding survive a different preprocessing choice?** PROBE compares workflows on the same sequencing samples. It shows which settings change counts, where detected features disappear and whether the direction and significance of ALDEx3 findings persist.
 
-**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Version 0.1.0
+**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Version 0.1.1
 
-[Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.0.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
+[Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.1.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
 
 ## Try it with no study files
 
 In a fresh Python environment, run
 
 ~~~sh
-python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.0.zip
+python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.1.zip
 probe workbench
 ~~~
 

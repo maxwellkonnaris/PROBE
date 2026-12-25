@@ -148,32 +148,83 @@ def test_stability_keeps_missing_runs_and_direction(tmp_path, monkeypatch):
             setting=str(i),
             role="choice",
         )
-        for i in range(3)
+        for i in range(4)
     ]
     matrices = {
-        str(i): {"final": {s: Counter(a=i + 1, b=10) for s in "ABCD"}} for i in range(2)
+        str(i): {
+            "final": {s: Counter(a=i + 1, b=10, c=int(i != 1), d=1) for s in "ABCD"}
+        }
+        for i in range(3)
     }
 
     def fake(features, names, values, *args):
+        run = values[0][0]
+        results = [
+            dict(
+                feature=f,
+                mean_log2_effect=-1 if f == "a" and run > 1 else 1,
+                p_adj_bh="" if f == "d" and run == 2 else 0.01,
+            )
+            for f in features
+        ]
+        return results, {}, []
+
+    monkeypatch.setattr(stability.aldex, "compare", fake)
+    out = stability.compare(tmp_path, runs, matrices, {}, "x", "y", 10, 20, 0)
+    a, b, c, d = out["conclusions"]
+    assert a["conclusion"] == "Direction reverses" and a["tested"] == 3
+    assert b["conclusion"] == "Direction and BH significance retained"
+    assert b["planned"] == 4 and b["finished"] == b["significant"] == 3
+    assert b["failed"] == 1 and b["empty"] == 0
+    assert c["conclusion"] == "Disappears in some pipelines"
+    assert c["not_detected"] == 1 and c["unavailable"] == 0
+    assert d["conclusion"] == "Incomplete evidence"
+    assert d["unavailable"] == 1 and d["not_detected"] == 0
+    assert out["conclusion_runs"][-1]["status"] == "skipped"
+
+
+def test_unavailable_fit_is_a_finished_run(tmp_path, monkeypatch):
+    write(
+        tmp_path / "groups.tsv",
+        "dataset\tsample\tgroup\nD\tA\tx\nD\tB\tx\nD\tC\ty\nD\tD\ty\n",
+    )
+    design = [
+        dict(
+            dataset="D",
+            run=run,
+            step="a",
+            background="1",
+            tool="t",
+            setting=run,
+            role="choice",
+        )
+        for run in ("first", "second", "empty")
+    ]
+    matrices = {
+        "first": {"final": {s: {"X": 4} for s in "ABCD"}},
+        "second": {"final": {s: {"X": 5, "Y": 2} for s in "ABCD"}},
+        "empty": {"final": {s: {"X": 0} for s in "ABCD"}},
+    }
+
+    def fit(features, *args):
+        if len(features) == 1:
+            raise ValueError("Too few features")
         return (
-            [
-                dict(
-                    feature="a",
-                    mean_log2_effect=1 if values[0][0] == 1 else -1,
-                    p_adj_bh=0.01,
-                ),
-                dict(feature="b", mean_log2_effect=1, p_adj_bh=0.01),
-            ],
+            [dict(feature=f, mean_log2_effect=1, p_adj_bh=0.01) for f in features],
             {},
             [],
         )
 
-    monkeypatch.setattr(stability.aldex, "compare", fake)
-    out = stability.compare(tmp_path, runs, matrices, {}, "x", "y", 10, 20, 0)
-    a, b = out["conclusions"]
-    assert a["conclusion"] == "Direction reverses" and a["tested"] == 2
-    assert b["conclusion"] == "Incomplete evidence" and b["planned"] == 3
-    assert out["conclusion_runs"][-1]["status"] == "skipped"
+    monkeypatch.setattr(stability.aldex, "compare", fit)
+    out = stability.compare(tmp_path, design, matrices, {}, "x", "y", 42, 128, 0.5)
+    x, y = out["conclusions"]
+    assert x["finished"] == 2 and x["empty"] == 1 and x["failed"] == 0
+    assert x["conclusion"] == "Incomplete evidence" and x["unavailable"] == 1
+    assert y["conclusion"] == "Disappears in some pipelines"
+    out = stability.compare(tmp_path, design[:1], matrices, {}, "x", "y", 42, 128, 0.5)
+    assert out["conclusions"][0]["conclusion"] == "Incomplete evidence"
+    out = stability.compare(tmp_path, design[1:], matrices, {}, "x", "y", 42, 128, 0.5)
+    assert out["conclusions"][0]["conclusion"] == "Only one finished run"
 
 
 def test_shared_coordinates_respect_front_trims_and_short_reads():

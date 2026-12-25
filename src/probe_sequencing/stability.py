@@ -16,6 +16,7 @@ def compare(
     draws,
     gamma,
     include_halves=False,
+    errors=None,
 ):
     groups, pairs = defaultdict(dict), defaultdict(dict)
     for r in tables.rows(folder / "groups.tsv", ["dataset", "sample", "group"]):
@@ -43,6 +44,7 @@ def compare(
                 "Repeated samples require matched pair IDs equal to the biological blocks"
             )
     counts, effects, status = Counter(), [], []
+    failed, empty, detected = Counter(), Counter(), Counter()
     by_feature = defaultdict(list)
     cache = {}
     for row in design:
@@ -54,7 +56,7 @@ def compare(
             raise ValueError("ALDEx3 requires observed integer counts")
         d, run = row["dataset"], row["run"]
         counts[d] += int(row["role"] == "choice")
-        x = matrices.get(run, {}).get("final", {})
+        x = {} if errors and errors.get(run) else matrices.get(run, {}).get("final", {})
         names = sorted(groups[d])
         if x and set(names) != x.keys():
             raise ValueError(f"groups.tsv must match final samples for {run}")
@@ -69,12 +71,14 @@ def compare(
         )
         reason = ""
         if not x:
-            reason = "Missing final matrix"
+            reason = (errors or {}).get(run) or "Missing final matrix"
+            failed[d] += int(row["role"] == "choice")
         elif any(
             not any(v for f, v in r.items() if f not in spread.RESERVED)
             for r in x.values()
         ):
             reason = "Empty sample"
+            empty[d] += int(row["role"] == "choice")
         else:
             features = sorted(
                 {
@@ -84,6 +88,9 @@ def compare(
                     if v and f not in spread.RESERVED
                 }
             )
+            # Presence comes from the final counts even when the statistical fit fails.
+            if row["role"] == "choice":
+                detected.update((d, f) for f in features)
             values = tuple(tuple(x[s].get(f, 0) for s in names) for f in features)
             if any(not float(v).is_integer() for r in values for v in r):
                 raise ValueError("ALDEx3 requires observed integer counts")
@@ -114,7 +121,9 @@ def compare(
             dict(**base, status="skipped" if reason else "tested", reason=reason)
         )
     summary = []
-    for (d, feature), rows in sorted(by_feature.items()):
+    for (d, feature), present in sorted(detected.items()):
+        finished = counts[d] - failed[d] - empty[d]
+        rows = by_feature[d, feature]
         valid = [r for r in rows if r["mean_log2_effect"] != "" and r["p_adj_bh"] != ""]
         values = [r["mean_log2_effect"] for r in valid]
         pos = sum(v > 0 for v in values)
@@ -123,8 +132,12 @@ def compare(
         hits = len(significant)
         if significant and min(significant) < 0 < max(significant):
             verdict = "Direction reverses"
-        elif len(valid) != counts[d] or counts[d] < 2:
+        elif len(valid) < present:
             verdict = "Incomplete evidence"
+        elif present < finished:
+            verdict = "Disappears in some pipelines"
+        elif finished < 2:
+            verdict = "Only one finished run"
         elif hits == len(valid) and (pos == hits or neg == hits):
             verdict = "Direction and BH significance retained"
         elif 0 < hits < len(valid):
@@ -145,6 +158,11 @@ def compare(
                 minimum=min(values, default=""),
                 maximum=max(values, default=""),
                 conclusion=verdict,
+                finished=finished,
+                failed=failed[d],
+                empty=empty[d],
+                not_detected=finished - present,
+                unavailable=present - len(valid),
             )
         )
     return dict(conclusion_runs=status, pipeline_effects=effects, conclusions=summary)
