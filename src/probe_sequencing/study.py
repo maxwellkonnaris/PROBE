@@ -107,3 +107,51 @@ def headlines(rows):
             "at least as much as samples differ from each other."
         )
     return result
+
+
+def describe(sections, grouped, case, control):
+    studies = {}
+    for suffix, status, metrics in [
+        ("", "run_status", "sample_metrics"),
+        (" · genus", "genus_status", "genus_coverage"),
+    ]:
+        if status not in sections:
+            continue
+        runs = main_runs(sections["design"], sections[status])
+        depths = defaultdict(dict)
+        for row in sections[metrics]:
+            if row["stage"] == "final":
+                depths[row["run"]][row["sample"]] = row["depth"]
+        for d, rows in runs.items():
+            data = [depths[r["run"]] for r in rows]
+            if any(x.keys() != data[0].keys() for x in data):
+                studies[d + suffix] = dict(
+                    text="Sample sets differ across pipelines. A per-taxon comparison requires the same samples."
+                )
+                continue
+            n, p = len(data[0]), len(rows)
+            labels = [r.get("workflow", "") for r in rows]
+            w = len(set(labels))
+            text = f"We processed the same {n} sample{'s' if n != 1 else ''} {p} way{'s' if p != 1 else ''}"
+            text += (
+                f", using {w} workflow{'s' if w != 1 else ''}." if any(labels) else "."
+            )
+            if n == 1:
+                text += " With one sample, samples cannot be compared with each other."
+            elif p == 1:
+                text += " Comparing processing choices requires two finished main pipelines."
+            if not grouped:
+                text += " No groups supplied. This report covers sampled counts, relative abundances and detection."
+            elif not case:
+                text += " Groups supplied. Findings were not tested. Add --case NAME --control NAME to test them with ALDEx3."
+            else:
+                tested = sum(
+                    r["dataset"] == d + suffix
+                    and r["role"] == "choice"
+                    and r["status"] == "tested"
+                    for r in sections.get("conclusion_runs", [])
+                )
+                text += f" ALDEx3 tested {case} versus {control} in {tested} of {p} finished main runs."
+            depth = float(weights(labels) @ [sum(x.values()) / n for x in data])
+            studies[d + suffix] = dict(text=text, depth=depth)
+    return studies

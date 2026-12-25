@@ -49,3 +49,26 @@ def test_demo_sources(tmp_path):
     run = example.demo(tmp_path / "out")
     assert len(list(tables.rows(tmp_path / "out/taxon_sources.tsv"))) == 8
     assert "of 4 taxa" in run["summary"]["taxon_headlines"]["Synthetic"]
+
+
+def test_report_scope(tmp_path):
+    run = example.demo(tmp_path / "out")
+    text = run["summary"]["studies"]["Synthetic"]["text"]
+    assert "same 6 samples 8 ways, using 2 workflows" in text
+    assert "No groups supplied" in text
+    html = (tmp_path / "out/report.html").read_text()
+    assert "Expected from chance" in html and "Split noise (pp)" not in html
+    assert "Settings matter more" in html and "assigned reads per sample" in html
+
+
+def test_single_sample_group_guidance():
+    sections = dict(
+        design=[dict(dataset="d", run="a", role="choice", workflow="w")],
+        run_status=[dict(run="a", status="finished")],
+        sample_metrics=[dict(run="a", sample="s", stage="final", depth=32)],
+    )
+    scope = study.describe(sections, True, None, None)["d"]
+    assert scope["depth"] == 32
+    assert (
+        "one sample" in scope["text"] and "--case NAME --control NAME" in scope["text"]
+    )

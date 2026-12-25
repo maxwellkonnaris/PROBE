@@ -1166,6 +1166,7 @@ def sensitivity(
         with tables.output(root / "run.lock.json") as f:
             json.dump(lock, f, indent=2, allow_nan=False)
         summary = dict(
+            studies=study.describe(sections, bool(folder and (folder / "groups.tsv").is_file()), case, control),
             taxon_headlines=study.headlines(sections["taxon_sources"]),
             runs=len(design),
             failed=sum(x["status"] == "failed" for x in status),

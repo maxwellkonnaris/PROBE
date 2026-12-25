@@ -19,8 +19,10 @@ h1{margin:0}#overview{margin:0;max-height:none}#overview .track{min-width:65px;f
 <main>
 <section class="intro">
 <div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label><label id="workflowLabel" style="display:none">Breakdown<select id="workflow"></select></label></div>
+<p id="study"></p>
 <p id="sources" class="kicker" style="text-transform:none;font-size:16px"></p>
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
+<p class="small" id="sourceNote"></p>
 <p id="scope" class="small"></p></section>
 <section class="overview"><div id="overview" class="wrap"></div></section>
 <section id="explorer"><h2>Follow a taxon or feature</h2>
@@ -90,6 +92,13 @@ function taxonPage(d,pick){
    const link=el("a","Link to this feature");link.href="#"+route;
    const box=$("profile");
    box.append(el("h3",f),link,el("p","Detected in "+found+" of "+total+" pipelines. Counts ranged from "+decimal(lo)+" to "+decimal(hi)+"."+(report.settings.case?" Significant in "+hits+" of "+total+" finished runs.":"")));
+   const src=pick("sources").filter(r=>r.feature===f);
+   if(src.length){
+     box.append(el("h3","Processing compared with differences between samples"));
+     const wrap=el("div");wrap.className="wrap";box.append(wrap);
+     table(wrap,["Outcome","Mean","Sample variance","Shared shift","Uneven shift","Processing / sample variance","Detected runs"],src.map(r=>[outcomes[r.outcome],r.mean,r.sample_variance,r.shared_shift,r.uneven_shift,r.processing_to_sample_ratio===""?"Zero sample variance":r.processing_to_sample_ratio,r.detected_runs]));
+     box.append(el("small","Relative abundances are fractions. Processing variance is the sum of the shared and uneven shifts. These are descriptive comparisons across finished runs."));
+   }
    if(!runs){
      box.append(el("p","Group-zero flags in "+flagged+" pipelines. See taxon_profiles.tsv for the full record."));
      return
@@ -221,9 +230,9 @@ function bar(row){
 const settingName=k=>({max_ee:"Expected-error limit",min_overlap:"Minimum overlap",max_diffs:"Mismatch limit",pool:"Pooling",minsize:"Minimum abundance",identity:"Clustering identity",alpha:"UNOISE alpha",singletons:"Singleton handling",truncation:"Truncation length",chimera:"Chimera removal"}[k]||nice(k));
 function workflowView(d,pick,reset){
  const all=pick("workflow_shares"),runs=pick("runs"),main=runs.filter(r=>r.role==="choice"), grid=pick("grid")[0];
- const metrics=[...new Set(all.map(r=>r.outcome))];
+ const metrics=[...new Set(all.map(r=>r.outcome))].sort((a,b)=>(b==="composition")-(a==="composition"));
  if(reset)$("metric").replaceChildren(...metrics.map(m=>new Option(outcomes[m],m)));
- const m=$("metric").value,rows=all.filter(r=>r.outcome===m),overall=rows.filter(r=>r.workflow==="All");
+ const m=$("metric").value,rows=all.filter(r=>r.outcome===m);
  const checks=pick("workflow_status"),names=checks.filter(r=>r.finished>0).map(r=>r.workflow);
  const excluded=checks.filter(r=>r.finished!==r.planned);
  const genus=d.endsWith(" · genus");
@@ -232,8 +241,20 @@ function workflowView(d,pick,reset){
  const w=control.value,scope=rows.filter(r=>r.workflow===w).sort((a,b)=>b.variance-a.variance);
  const size=pick("workflow_distances");
  const max=size.sort((a,b)=>m==="composition"?b.composition_moved_pct-a.composition_moved_pct:b.mean_absolute_count_sum-a.mean_absolute_count_sum)[0];
- $("lead").textContent=!scope.length?"The planned comparison is unavailable.":!scope[0].total?"No variation in "+outcomes[m]+" for this selection.":w==="All"?pct(overall[0].share_pct)+" of the variation in "+outcomes[m].replace(/^[A-Z](?=[a-z])/,s=>s.toLowerCase())+" is between workflows.":w+" · "+settingName(scope[0].source)+" accounts for "+pct(scope[0].share_pct)+" of variation within this workflow.";
- $("evidence").textContent=!scope.length?"Review failed or empty samples in Details.":w==="All"&&max&&["counts","composition"].includes(m)?max.workflow_a+" vs "+max.workflow_b+" — "+(m==="composition"?pct(max.composition_moved_pct)+" of mean relative abundance redistributed.":"absolute differences in mean counts sum to "+decimal(max.mean_absolute_count_sum)+" reads per sample."):"";
+ const depth=report.summary.studies[d]?.depth;
+ const readScale=x=>decimal(x)+(depth?" reads per sample against about "+Math.round(depth).toLocaleString("en-US")+" assigned reads per sample":" reads per sample");
+ let lead="The planned comparison is unavailable.";
+ if(scope.length){
+   if(!scope[0].total)lead="No variation in "+outcomes[m]+" for this selection.";
+   else if(w==="All"){
+     const first=scope[0],second=scope[1],format=x=>Number(x.toFixed(1))+"%";
+     const a=format(first.share_pct),b=format(second.share_pct);
+     const comparison=a===b?"Settings and workflow contribute about equally":first.source==="Within workflows"?"Settings matter more than the workflow here":"Workflow matters more than settings here";
+     lead=comparison+" ("+a+" vs "+b+").";
+   }else lead=w+" · "+settingName(scope[0].source)+" accounts for "+pct(scope[0].share_pct)+" of variation within this workflow.";
+ }
+ $("lead").textContent=lead;
+ $("evidence").textContent=!scope.length?"Review failed or empty samples in Details.":w==="All"&&max&&["counts","composition"].includes(m)?max.workflow_a+" vs "+max.workflow_b+" — "+(m==="composition"?pct(max.composition_moved_pct)+" of mean relative abundance redistributed.":"absolute differences in mean counts sum to "+readScale(max.mean_absolute_count_sum)+"."):"";
  $("action").textContent=w==="All"?"Select a workflow to examine its own settings. Each workflow receives equal weight.":"Shares use this workflow’s variance. Check matched changes and the surviving settings in Details.";
  const omissions=pick("workflow_omissions").filter(r=>r.outcome===m&&(w==="All"||r.workflow===w));
  const flips=omissions.filter(r=>r.changed&&!r.leader_fixed);
@@ -243,16 +264,17 @@ function workflowView(d,pick,reset){
  if(excluded.length)$("action").textContent="Shares use finished main runs only — "+excluded.map(r=>r.workflow+" ("+r.finished+"/"+r.planned+" finished)").join(", ")+". See affected samples in Details.";
  $("scope").textContent=main.length+" main runs · "+runs.filter(r=>r.role.startsWith("half")).length+" split controls · "+runs.filter(r=>r.role==="stress").length+" stress run"+(runs.filter(r=>r.role==="stress").length===1?"":"s")+" excluded · "+runs.filter(r=>r.status!=="finished").length+" failed or empty runs"+(grid?" · "+grid.samples+" samples":"");
  $("overview").hidden=!scope.length;
+ if(scope.length&&scope.some(r=>r.noise_pct_of_total===""))$("sourceNote").textContent+=" Chance estimates need usable split controls and nonzero variation.";
  const unit={counts:" reads (sum)",composition:"% moved",richness:" features",zeros:" zeros",detection:" features",depth:" reads",findings:" calls"}[m];
  const magnitude=r=>r.mean_change===""?"—":decimal(r.mean_change)+(r.mean_change===1?unit.replace(/s\b/,""):unit);
- table($("overview"),["Source","Share","Split noise (pp)",...(w==="All"?[]:["Mean change"])],scope.map(r=>{
+ table($("overview"),["Source","Share","Expected from chance",...(w==="All"?[]:["Mean change"])],scope.map(r=>{
    const share=el("div");share.className="share";share.append(bar(r),el("span",pct(r.share_pct)));
-   return [settingName(r.source),share,decimal(r.noise_pct_of_total),...(w==="All"?[]:[magnitude(r)])]
+   return [settingName(r.source),share,r.noise_pct_of_total===""?"Unavailable":decimal(r.noise_pct_of_total)+" pp",...(w==="All"?[]:[magnitude(r)])]
  }));
- if(w!=="All"&&scope.length&&scope[0].mean_change!=="")$("evidence").textContent="Matched settings differed by "+magnitude(scope[0])+" on average.";
+ if(w!=="All"&&scope.length&&scope[0].mean_change!=="")$("evidence").textContent="Matched settings differed by "+(["counts","depth"].includes(m)?readScale(scope[0].mean_change):magnitude(scope[0]))+" on average.";
  if(genus)$("scope").textContent+=" · "+decimal(main.reduce((a,r)=>a+r.unclassified,0))+" unclassified reads across main runs";
  $("workflowInfo").hidden=false;
- $("workflowInfo").textContent="The split column shows noise in percentage points of total variation. A dash means unavailable. Matched changes average pairs differing only at the named setting. Shares describe finished runs. On uneven grids the residual includes unresolved interactions. Unresolved means the settings cannot be separated. Count distances sum absolute differences across features. Composition distances use half the sum of absolute differences in proportions. Both compare workflow means within each sample. See workflow_shares.tsv for the complete breakdown.";
+ $("workflowInfo").textContent="Expected from chance shows split-read noise in percentage points of total variation. A dash means unavailable. Matched changes average pairs differing only at the named setting. Shares describe finished runs. On uneven grids the residual includes unresolved interactions. Unresolved means the settings cannot be separated. Count distances sum absolute differences across features. Composition distances use half the sum of absolute differences in proportions. Both compare workflow means within each sample. See workflow_shares.tsv for the complete breakdown.";
  $("partition").parentElement.querySelector("h2").textContent="What was compared?";
  $("workflowInfo").previousElementSibling.hidden=true;
  $("partition").hidden=true;$("detection").hidden=true;
@@ -296,6 +318,8 @@ function workflowView(d,pick,reset){
 }
 function render(reset){
  const d=$("dataset").value, pick=k=>(p[k]||[]).filter(r=>r.dataset===d);
+ $("study").textContent=report.summary.studies[d]?.text||"No finished main runs for this dataset.";
+ $("sourceNote").textContent=report.summary.taxon_headlines[d]?"Sampled counts also vary with sampling depth. See taxon_sources.tsv for all taxa. Ratios are undefined when sample variance is zero.":"";
  $("sources").textContent=report.summary.taxon_headlines[d]||"";
  if(report.settings.workflows){$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
  const grid=pick("grid")[0],summary=pick("joint_summary");

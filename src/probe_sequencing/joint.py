@@ -1231,6 +1231,11 @@ def report(root, summary, opts, sections):
     summary["matched_runs"] = sum(r["role"] == "matched" for r in sections["design"])
     detail = {"datasets": sorted({r["dataset"] for r in sections["design"]})}
     detail["taxa"], detail["finding_counts"] = report_profiles(sections)
+    selected = {d: {f for f, _ in items} for d, items in detail["taxa"].items()}
+    detail["sources"] = [
+        r for r in sections.get("taxon_sources", [])
+        if r["feature"] in selected.get(r["dataset"], ())
+    ]
     previews = []
     for name, rows in sections.items():
         if not isinstance(rows, list) or not rows:
