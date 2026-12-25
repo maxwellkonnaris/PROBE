@@ -32,7 +32,7 @@
 * Filter Swarm clusters by seed quality and support. Remove DADA2 chimeras once after merging sequencing runs.
 * Keep Deblur in validation outputs only and exercise Cutadapt on every CI test platform.
 
-## 0.2.0.dev0 (unreleased)
+### Baselines and diagnostics
 
 * Review baselines independently, trim primers with Cutadapt, separate DADA2 batches and keep stress settings outside the primary grid.
 * Separate VSEARCH discovery from recruitment. Use exhaustive search for UNOISE and OTU tables.
