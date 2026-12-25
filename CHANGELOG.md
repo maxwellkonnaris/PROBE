@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.1 · 2026-12-25
+
+* Open with a searchable sequence-by-sample matrix. Compare means and spread across pipelines, inspect a cell or download the view as SVG. Export the complete mean and SD matrices for counts and estimated relative abundance at both available resolutions.
+* Show per-sample means, SDs, workflow means, detection and variance contributions. Keep undetected cells in the TSVs and omit them from the interactive sequence table.
+* Use sample names and optional labels, add the closest sample comparison and name repeated measurements with `--block-name`. Clarify how to interpret the whole-sample figure.
+
 ## 0.2.0 · 2026-12-25
 
 * Restore missing report panels after the omission check. Browser tests now exercise all report menus and fail on page errors.

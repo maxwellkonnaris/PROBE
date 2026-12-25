@@ -4,22 +4,22 @@
 
 **Would your finding survive a different preprocessing choice?** PROBE compares workflows on the same sequencing samples. It shows which settings change counts, where detected features disappear and whether the direction and significance of ALDEx3 findings persist.
 
-**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Version 0.2.0
+**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Version 0.2.1
 
-[Download 0.2.0](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.2.0) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
+[Download 0.2.1](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.2.1) · [Open the MiSeq example offline](https://github.com/maxwellkonnaris/PROBE/releases/download/v0.2.1/Example.html) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
 
 ## Try it with no study files
 
 In a fresh Python environment, run
 
 ~~~sh
-python -m pip install https://github.com/maxwellkonnaris/PROBE/releases/download/v0.2.0/probe_sequencing-0.2.0-py3-none-any.whl
+python -m pip install https://github.com/maxwellkonnaris/PROBE/releases/download/v0.2.1/probe_sequencing-0.2.1-py3-none-any.whl
 probe workbench
 ~~~
 
 If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. The [0.1.1 release](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.1.1) remains available for Biowzrd. The unrelated `probe` project on PyPI is a different application.
 
-Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. The first view shows study size and a three-panel figure. Open **Figure legend** or **Results paragraph** to copy the text, or download the SVG. Open **Supporting detail** to switch outcomes, select workflow A or search for Maple. The tour uses named features, so there is no DNA to cluster. These are simulated counts for learning the interface.
+Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. The first view compares sequences across samples. Select a cell to open that sample’s details. Open **Figure legend** or **Results paragraph** to copy the text, or download the SVG. Open **Supporting detail** to switch outcomes, select workflow A or search for Maple. The tour uses named features, so there is no DNA to cluster. These are simulated counts for learning the interface.
 
 The same example works from a terminal.
 
@@ -32,6 +32,10 @@ probe replay tour -o repeat
 Open **tour/report.html**. The full TSV tables and checksums are beside it. Always choose a fresh output directory.
 
 ## What can I learn without groups?
+
+The [MiSeq example](https://github.com/maxwellkonnaris/PROBE/releases/download/v0.2.1/Example.html) uses 20 libraries from the [DADA2 tutorial](https://benjjneb.github.io/dada2/tutorial.html), including its mock, with the original FASTQ basenames. The three baseline runs show differences between workflows. There is only one configuration per workflow, so the example cannot assess changes in settings. The built-in `probe demo` uses synthetic data to show both effects.
+
+**All samples at a glance** shows the mean in each cell and uses darker blue for more disagreement across pipelines. An asterisk marks a sequence that at least one workflow never reports in that sample. Gray means no pipeline reported it. Hover for workflow means, select a cell to inspect the sample, or download the visible matrix as SVG.
 
 Choose a sample to see its 15 most abundant sequences and a searchable table of all sequences. Switch between counts and estimated relative abundance. The bars show spread across finished pipelines, and the colored dots show each workflow’s mean.
 
@@ -105,4 +109,4 @@ python -m pytest -q
 
 JSON requests use the same typed arguments as the CLI. The browser binds to loopback and accepts relative paths in a dedicated workspace. Don't serve a shared or untrusted directory.
 
-PROBE was extracted from [Biowzrd at d0b0888](https://github.com/maxwellkonnaris/biowzrd/tree/d0b0888765526f46cdfed50b3093a32c648f7485). Both packages can be used independently. Biowzrd currently accepts stable PROBE 0.1.x. Run PROBE 0.2.0 independently in a separate environment. Older Biowzrd sensitivity reports remain readable. Use their original build for locked replay.
+PROBE was extracted from [Biowzrd at d0b0888](https://github.com/maxwellkonnaris/biowzrd/tree/d0b0888765526f46cdfed50b3093a32c648f7485). Both packages can be used independently. Biowzrd currently accepts stable PROBE 0.1.x. Run PROBE 0.2.1 independently in a separate environment. Older Biowzrd sensitivity reports remain readable. Use their original build for locked replay.
