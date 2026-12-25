@@ -35,7 +35,7 @@ def test_demo_and_replay(tmp_path, capsys):
 def test_schema_and_zero_matched_runs(capsys):
     assert cli.main(["schema"]) == 0
     tools = {t["name"]: t for t in json.loads(capsys.readouterr().out)["tools"]}
-    assert {"sensitivity", "demo", "benchmark", "design", "verify", "replay"} == set(
+    assert {"sensitivity", "demo", "benchmark", "design", "verify", "replay", "summarize"} == set(
         tools
     )
     assert not any(t["network"] for t in tools.values())

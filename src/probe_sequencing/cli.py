@@ -312,6 +312,9 @@ def parser():
     )
     out(c)
     register(cmd)
+    c = cmd("summarize", "Compare setting shares across verified workflow reports.", "out1 out2 out3 -o summary")
+    c.add_argument("directories", nargs="+", type=Path, help="Finished workflow report directories")
+    out(c)
     c = cmd(
         "replay",
         "Check a completed pipeline and repeat it in a fresh folder.",
@@ -353,6 +356,10 @@ def dispatch(args):
     from . import design, sensitivity
     from .example import demo
 
+    if args.command == "summarize":
+        from .summary import summarize
+
+        return summarize(args.directories, args.output)
     if args.command == "schema":
         return automation.catalog(parser(), args.tool)
     if args.command == "workbench":
