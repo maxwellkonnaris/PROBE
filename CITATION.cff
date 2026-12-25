@@ -5,6 +5,6 @@ type: software
 authors:
   - family-names: Konnaris
     given-names: Maxwell
-version: "0.2.0.dev3"
+version: "0.2.0.dev4"
 repository-code: "https://github.com/maxwellkonnaris/PROBE"
 license: GPL-3.0-only

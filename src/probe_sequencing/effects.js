@@ -118,6 +118,9 @@ function results(d,pick){
  const depth=sampling.length?range(Math.min(...sampling),Math.max(...sampling))+(report.settings.amplicon_length?" read pairs per sample":" reads per sample"):range(info.minimum,info.maximum)+" assigned reads per sample across pipelines";
  $("designNote").textContent=units+" · Sampling depth of "+depth+" · "+info.workflows.join(", ")+" · "+failed+" failed and "+empty+" empty main runs.";
  $("limitsText").textContent="These results describe only the "+info.samples+" samples and settings tested at a sampling depth of "+depth+". "+(info.blocked?"Independent units are the "+info.units+" supplied blocks. ":"Independence cannot be verified from sample names. ")+"Untested settings and excluded runs are outside this comparison. The results do not establish accuracy or effects in other studies.";
+ for(const warning of report.summary.warnings.filter(x=>x.includes("Split-half calibration warning")&&info.workflows.some(w=>x.startsWith(w+" ·")))){
+   $("limitsText").append(el("span"," "+warning));
+ }
  if($("results").hidden)return;
  const settings=drawFigure(views,noun,d);
  const first=views[0].a, ref=["blocks","groups","samples"].find(k=>first.has(k)), key=first.has("workflows")?"workflows":"settings";

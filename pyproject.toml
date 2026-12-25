@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "probe-sequencing"
-version = "0.2.0.dev3"
+version = "0.2.0.dev4"
 description = "PROBE compares sequencing workflows and measures the stability of counts and findings"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -27,7 +27,7 @@ test = ["pytest>=8"]
 packages = ["src/probe_sequencing"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/probe_sequencing/", "LICENSE", "README.md", "CITATION.cff", "CHANGELOG.md", "docs/", "tests/", "pyproject.toml"]
+include = ["src/probe_sequencing/", "LICENSE", "README.md", "CITATION.cff", "CHANGELOG.md", "docs/", "validation/", "tests/", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

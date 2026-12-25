@@ -1297,6 +1297,19 @@ def sensitivity(
             ]
         failed = summary["empty"] + summary["failed"]
         warnings = []
+        if workflows:
+            selected = {r["workflow"] for r in design if r["role"] == "choice"}
+            for row in records(
+                folder, "noise_validation.tsv", "workflow pool outcome status"
+            ):
+                if row["workflow"] not in selected or row["status"] == "pass":
+                    continue
+                ratio = row.get("ratio") or "unavailable"
+                warnings.append(
+                    f"{row['workflow']} · {row['pool']} · {row['outcome']} · "
+                    f"Split-half calibration warning. Estimated / observed noise was {ratio}. "
+                    "Interpret read-sampling variation cautiously for this workflow."
+                )
         for d in sorted(depth_only):
             warnings.append(
                 f"Warning: {d} has no usable shared region of at least 50 bases. Only assigned depth is ranked. Provide a feature map to compare features."

@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.0.dev4 (unreleased)
+
+* Compare exact sequences and 97% VSEARCH clusters in parallel, with separate counts, split controls, matched changes, variance shares, findings and missing-sequence records.
+* Lead with block-aware effect sizes, settings and assigned-read shares. Copy the generated results and legend, or download the SVG. Supporting detail retains the full breakdown.
+* Keep default workflows when adding Swarm, mothur or Deblur. Add `--only`, `--dataset-name`, workflow selection messages and progress estimates.
+* Add optional manual checks for duplicate labels, decreasing overlap and sampling variation on disjoint read sets.
+
 ## 0.2.0.dev3 (unreleased)
 
 * Report the affected taxa’s share of assigned reads and detection across finished main pipelines.

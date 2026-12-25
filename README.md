@@ -4,7 +4,7 @@
 
 **Would your finding survive a different preprocessing choice?** PROBE compares workflows on the same sequencing samples. It shows which settings change counts, where detected features disappear and whether the direction and significance of ALDEx3 findings persist.
 
-**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Development version 0.2.0.dev3
+**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Development version 0.2.0.dev4
 
 [Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
 
@@ -19,7 +19,7 @@ probe workbench
 
 If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. Use a separate environment for the development version. The [stable release](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.1.1) remains available for Biowzrd. The unrelated `probe` project on PyPI is a different application.
 
-Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. Try switching from relative abundance to feature counts, selecting workflow A, and searching for Maple. These are simulated counts for learning the interface.
+Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. Start with the effect sizes, copy the results or legend, or download the figure as SVG. Open **Supporting detail** to switch outcomes, select workflow A or search for Maple. The tour uses named features, so there is no DNA to cluster. These are simulated counts for learning the interface.
 
 The same example works from a terminal.
 
@@ -33,7 +33,9 @@ Open **tour/report.html**. The full TSV tables and checksums are beside it. Alwa
 
 ## What can I learn without groups?
 
-With at least two samples and two finished main pipelines, the report counts how many taxa vary as much from processing as they do across samples. It shows the share of reads those taxa represent and how many were missed by at least one pipeline. Select a taxon to see whether processing shifts every sample together or changes the samples differently. The complete values are in `taxon_sources.tsv`.
+The figure shows how much estimated relative abundance changes between samples, workflows and settings, then which sequences account for the change. Supply `blocks.tsv` to distinguish independent units from repeated samples. Without groups, findings are not tested.
+
+With shared DNA sequences and VSEARCH installed, the figure compares **exact sequences** and **similar sequences merged at 97%**. A sequence that a workflow did not report separately may be represented by another cluster member. Merging can also hide differences between close relatives. The original counts and shares stay available. See [how to read the figure](docs/sensitivity.md#how-to-read-the-figure).
 
 To check random group labels on saved counts, use `probe sensitivity --inputs tour --null-splits 100 -o check`. This optional check requires R and ALDEx3. The tour has only ten distinct splits, so it schedules 80 tests. The terminal estimates runtime after the first few fits. Use `--threads 2` to run two pipelines concurrently. For grouped studies also supply `--null-group NAME`. Test the actual contrast during analysis with `--case NAME --control NAME`.
 
@@ -60,7 +62,9 @@ probe verify comparison
 
 Replace 260 with your longest plausible primer-free insert in bases. Omit it for single-end reads. Planning reads all input qualities and checks mate pairing. Open **plan/report.html** and review the options and run count before executing. Each primary configuration adds two complementary split controls unless disabled. Run the baselines first. Check retention and any known mock against the [validation record](docs/validation.md) before committing to the full grid. Stress tests stay separate.
 
-The full run uses local **R with DADA2** and **VSEARCH**. Select `--dada2` or `--vsearch` to use just one installation. VSEARCH provides UNOISE and de novo OTU clustering. Add `--swarm`, `--mothur` or `--deblur` explicitly. Deblur is validation-only. Its counts are saved separately from main estimates and findings pending a real-data check. [Input conventions and tool dependencies](docs/sensitivity.md#what-runs) include primer trimming and separate sequencing runs. No reference or executable is downloaded automatically. Supply a native genus map or DADA2 training FASTA to compare sequence and genus views. Replay verifies and reuses the saved classifications.
+The full run uses local **R with DADA2** and **VSEARCH**. Select `--dada2` or `--vsearch` to use just one installation. VSEARCH provides UNOISE and de novo OTU clustering. Adding `--swarm`, `--mothur` or `--deblur` keeps all three defaults. Use `--only DADA2 OTU` to restrict the run, and `--dataset-name "Study A"` to name the FASTQ dataset. Match that name in metadata. The terminal lists selected and skipped workflows, completed runs and estimated time left. Deblur is validation-only. Its counts are saved separately from main estimates and findings pending a real-data check. [Input conventions and tool dependencies](docs/sensitivity.md#what-runs) include primer trimming and separate sequencing runs. No reference or executable is downloaded automatically. Supply a native genus map or DADA2 training FASTA to compare sequence and genus views. Replay verifies and reuses the saved classifications.
+
+For optional local checks of duplicate labels, deliberately short overlap and read-sampling variation, see [manual validation](validation/README.md).
 
 ### Follow a finding
 
