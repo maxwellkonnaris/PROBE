@@ -1,6 +1,7 @@
 """Finite-grid, sample-specific diagnostics. No fitted pipeline distribution."""
 
 import hashlib
+import json
 import math
 from collections import Counter, defaultdict
 from statistics import median
@@ -56,6 +57,46 @@ def breakdown(values, groups, configs):
             float(np.var(means)) if min(means) != max(means) else 0.0,
         )
     ] + [(w, k, v / len(means)) for w, k, v in terms]
+
+
+def moments(values, groups, prefix):
+    """Population moments for a uniform workflow, then a uniform pipeline in it."""
+
+    def average(xs):
+        return xs[0] if min(xs) == max(xs) else math.fsum(xs) / len(xs)
+
+    means, variances = {}, []
+    for name, indices in groups.items():
+        xs = [values[i] for i in indices]
+        mu = means[name] = average(xs)
+        variances.append(math.fsum((x - mu) ** 2 for x in xs) / len(xs))
+    mean = average(list(means.values()))
+    between = math.fsum((x - mean) ** 2 for x in means.values()) / len(means)
+    within = average(variances)
+    variance = between + within
+    sd = math.sqrt(variance)
+    return {
+        prefix + "_mean": mean,
+        prefix + "_variance": variance,
+        prefix + "_sd": sd,
+        prefix + "_sd_over_mean": sd / mean if mean else "",
+        prefix + "_workflow_pct": 100 * between / variance if variance else "",
+        prefix + "_settings_pct": 100 * within / variance if variance else "",
+        prefix + "_workflow_means": json.dumps(means, separators=(",", ":")),
+    }
+
+
+def sample_depth(dataset, sample, full, groups):
+    depths = [sum(run[sample].values()) for run in full]
+    stats = moments(depths, groups, "depth")
+    return dict(
+        dataset=dataset,
+        sample=sample,
+        depth_mean=stats["depth_mean"],
+        depth_sd=stats["depth_sd"],
+        depth_min=min(depths),
+        depth_max=max(depths),
+    )
 
 
 def cells(dataset, ids, groups, configs, full, names, halves, unsupported, out):
@@ -173,6 +214,8 @@ def cells(dataset, ids, groups, configs, full, names, halves, unsupported, out):
                     usable_splits=nsplit,
                     split_sd=sampling,
                     sd_ratio=sd / sampling if sd != "" and sampling else "",
+                    **moments(counts, groups, "count"),
+                    **moments(relative, groups, "relative"),
                 )
             )
 

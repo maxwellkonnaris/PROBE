@@ -57,6 +57,63 @@ def test_permutation_breaks_setting_signal():
     assert np.mean([signal(rng.permutation(x)) for _ in range(100)]) < 0.01
 
 
+def test_per_sample_moments_include_zeroes_and_weight_workflows_equally():
+    out = defaultdict(list)
+    full = [
+        {"s": {"y": 10}, "t": {"z": 2}},
+        {"s": {"x": 4, "y": 16}, "t": {"z": 2}},
+        {"s": {"x": 8, "y": 2}, "t": {"z": 2}},
+    ]
+    diagnostics.cells(
+        "D",
+        ["a", "b", "c"],
+        {"A": [0, 1], "B": [2]},
+        [{"cut": ("A", 1)}, {"cut": ("A", 2)}, {"pool": ("B", 1)}],
+        full,
+        ["s", "t"],
+        [],
+        set(),
+        out,
+    )
+    by = {(r["sample"], r["feature"]): r for r in out["cell_variability"]}
+    row = by["s", "x"]
+    for key, values in [("count", [0, 4, 8]), ("relative", [0, 0.2, 0.8])]:
+        # Expanding the singleton workflow twice gives a separate balanced oracle.
+        expanded = np.array(values + [values[-1]])
+        between = np.var([np.mean(values[:2]), values[-1]])
+        assert row[key + "_mean"] == pytest.approx(expanded.mean())
+        assert row[key + "_variance"] == pytest.approx(expanded.var())
+        assert row[key + "_sd"] == pytest.approx(expanded.std())
+        assert row[key + "_sd_over_mean"] == pytest.approx(
+            expanded.std() / expanded.mean()
+        )
+        assert row[key + "_min"] == 0 and row[key + "_max"] == values[-1]
+        assert json.loads(row[key + "_workflow_means"]) == pytest.approx(
+            {"A": values[1] / 2, "B": values[-1]}
+        )
+        assert row[key + "_workflow_pct"] == pytest.approx(
+            100 * between / expanded.var()
+        )
+        assert row[key + "_settings_pct"] == pytest.approx(
+            100 * (1 - between / expanded.var())
+        )
+        for feature in ["x", "z"]:
+            constant = by["t", feature]
+            assert constant[key + "_variance"] == 0
+            assert (
+                constant[key + "_workflow_pct"] == constant[key + "_settings_pct"] == ""
+            )
+        assert by["t", "x"][key + "_sd_over_mean"] == ""
+        assert by["t", "z"][key + "_sd_over_mean"] == 0
+    first, second = [
+        diagnostics.sample_depth("D", sample, full, {"A": [0, 1], "B": [2]})
+        for sample in ("s", "t")
+    ]
+    assert first["depth_mean"] == 12.5
+    assert first["depth_sd"] == pytest.approx(np.std([10, 20, 10, 10]))
+    assert second["depth_mean"] == 2 and second["depth_sd"] == 0
+
+
 def test_split_noise_and_absence_are_separate():
     out = defaultdict(list)
     configs = [{"pool": ("A", i)} for i in range(2)]

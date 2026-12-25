@@ -58,6 +58,15 @@ def test_merge_preserves_depth_and_recomputes_controls(tmp_path):
     (missing,) = tables.rows(dest / "merged_missing.tsv")
     assert missing["status"] == "merged into " + c and missing["feature"] == b
     assert len(list(tables.rows(dest / "merged_taxon_sources.tsv"))) == 2
+    merged_cells = list(tables.rows(dest / "merged_cell_variability.tsv"))
+    assert len(merged_cells) == 2
+    for row in merged_cells:
+        assert float(row["count_mean"]) == 15 and float(row["relative_mean"]) == 1
+        assert float(row["relative_sd"]) == float(row["count_variance"]) == 0
+        assert row["count_workflow_pct"] == row["relative_settings_pct"] == ""
+    assert (dest / "merged_sample_depth.tsv").read_bytes() == (
+        dest / "sample_depth.tsv"
+    ).read_bytes()
     merged_points = list(tables.rows(dest / "merged_effect_points.tsv"))
     assert all(float(r["difference_pct"]) == 0 for r in merged_points)
     assert any(

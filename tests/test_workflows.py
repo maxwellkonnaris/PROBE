@@ -143,6 +143,10 @@ def test_missing_main_result_keeps_surviving_configurations(tmp_path):
     shares = list(tables.rows(tmp_path / "out/workflow_shares.tsv"))
     assert {r["workflow"] for r in shares} == {"All", "one", "two"}
     assert float(shares[0]["variance"]) == pytest.approx(20.25)
+    x = next(r for r in tables.rows(tmp_path / "out/cell_variability.tsv") if r["feature"] == "X")
+    assert float(x["count_mean"]) == 6.5
+    assert float(x["count_variance"]) == 20.75
+    assert json.loads(x["count_workflow_means"]) == {"one": 2, "two": 11}
     assert {r["run"] for r in tables.rows(tmp_path / "out/taxon_profiles.tsv")} == {
         "A",
         "C",

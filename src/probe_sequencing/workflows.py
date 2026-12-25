@@ -1500,9 +1500,12 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                         for i, r in enumerate(half)
                     ]
                 )
-        if d not in depth_only:
-            from . import diagnostics, effects
+        from . import diagnostics, effects
 
+        out["sample_depth"].extend(
+            diagnostics.sample_depth(d, s, full, groups) for s in names
+        )
+        if d not in depth_only:
             out["effect_points"].extend(
                 effects.points(
                     d,

@@ -90,7 +90,9 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
     sequences = defaultdict(dict)
     for r in sections["shared_regions"]:
         sequences[r["dataset"]][r["feature"]] = r["sequence"]
-    for r in sensitivity.records(folder, "shared_regions.tsv", "dataset feature sequence"):
+    for r in sensitivity.records(
+        folder, "shared_regions.tsv", "dataset feature sequence"
+    ):
         seq = r["sequence"].upper()
         if sequences[r["dataset"]].setdefault(r["feature"], seq) != seq:
             raise ValueError("Conflicting shared-region sequences for " + r["feature"])
@@ -191,6 +193,8 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
         folder, eligible, projected, blocks, opts, data, set()
     )
     for key in (
+        "cell_variability",
+        "sample_depth",
         "workflow_shares",
         "workflow_distances",
         "effect_points",
