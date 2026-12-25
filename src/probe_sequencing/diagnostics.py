@@ -1,5 +1,6 @@
 """Finite-grid, sample-specific diagnostics. No fitted pipeline distribution."""
 
+import csv
 import hashlib
 import json
 import math
@@ -57,6 +58,34 @@ def breakdown(values, groups, configs):
             float(np.var(means)) if min(means) != max(means) else 0.0,
         )
     ] + [(w, k, v / len(means)) for w, k, v in terms]
+
+
+def write_matrices(root, sections):
+    """Pivot the saved cell statistics without estimating anything again."""
+    for prefix in ("", "merged_"):
+        cells = sections.get(prefix + "cell_variability", [])
+        if not cells:
+            continue
+        matrix = defaultdict(dict)
+        samples = {}
+        datasets = set()
+        for cell in cells:
+            dataset, sample = cell["dataset"], cell["sample"]
+            datasets.add(dataset)
+            samples[sample] = None
+            matrix[dataset, cell["feature"]][sample] = cell
+        keys = ["dataset", "feature"] if len(datasets) > 1 else ["feature"]
+        for field in ("count_mean", "count_sd", "relative_mean", "relative_sd"):
+            with tables.output(root / f"{prefix}{field}.tsv") as stream:
+                writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
+                writer.writerow([*keys, *samples])
+                for key, by_sample in matrix.items():
+                    writer.writerow(
+                        [
+                            *key[-len(keys) :],
+                            *(by_sample.get(s, {}).get(field, "") for s in samples),
+                        ]
+                    )
 
 
 def moments(values, groups, prefix):

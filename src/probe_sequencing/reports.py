@@ -19,7 +19,10 @@ def studio(destination, data=None, plot=None):
     if kind == "joint":
         template = template.replace(
             "/*EFFECTS*/",
-            files("probe_sequencing").joinpath("effects.js").read_text("utf8"),
+            "\n".join(
+                files("probe_sequencing").joinpath(script).read_text("utf8")
+                for script in ("matrix.js", "effects.js")
+            ),
         )
     data = dict(data, plot=plot)
     payload = (

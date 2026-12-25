@@ -1241,6 +1241,9 @@ def sequence_summary(sections, prefix):
     for row in sections.get(prefix + "cell_variability", []):
         d, sample = row["dataset"], row["sample"]
         dataset = data.setdefault(d, {"samples": {}, "workflows": []})
+        sample_rows = dataset["samples"].setdefault(sample, [])
+        if not row["detected"]:
+            continue
         fields = [row["feature"]]
         for metric in ("count", "relative"):
             means = json.loads(row[metric + "_workflow_means"])
@@ -1259,7 +1262,7 @@ def sequence_summary(sections, prefix):
                 ]
                 + [[means[w] for w in dataset["workflows"]]]
             )
-        dataset["samples"].setdefault(sample, []).append(fields)
+        sample_rows.append(fields)
     return data
 
 
@@ -1291,8 +1294,9 @@ def report(root, summary, opts, sections, labels=None):
     for name, rows in sections.items():
         if not isinstance(rows, list) or not rows:
             continue
+        preview = [] if name.endswith("cell_variability") else rows[:10]
         previews.append(
-            dict(name=name, total=len(rows), columns=len(rows[0]), rows=rows[:10])
+            dict(name=name, total=len(rows), columns=len(rows[0]), rows=preview)
         )
         if name.startswith("shares_") or name in (
             "workflow_shares",
@@ -1401,7 +1405,7 @@ def report(root, summary, opts, sections, labels=None):
         detail["cells"] = []
         for r in sections.get("cell_variability", []):
             d, f = r["dataset"], r["feature"]
-            if f in priority.get(d, ()) and budgets[d] < 5000:
+            if r["detected"] and f in priority.get(d, ()) and budgets[d] < 5000:
                 detail["cells"].append(
                     {
                         k: r[k]

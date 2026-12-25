@@ -132,7 +132,8 @@ def well_inputs(src):
                 for sample in range(4):
                     a = [75, 70, 25, 15][sample] - 4 * i - 10 * (workflow == "OTU")
                     b = 5 * (i + 1) if workflow == "DADA2" else 0
-                    for f, n in zip(features, [a, b, 95 - a - b, 5]):
+                    t = 5 if sample < 2 else 0
+                    for f, n in zip(features, [a, b, 100 - a - b - t, t]):
                         value = {"choice": n, "half1": n // 2, "half2": n - n // 2}[
                             role
                         ]
@@ -222,6 +223,49 @@ def test_sample_names_are_optional_and_unique(tmp_path):
         sensitivity.sample_labels(tmp_path)
 
 
+def check_matrix_exports(folder):
+    html = (folder / "report.html").read_text(encoding="utf8")
+    plot = json.loads(html.split("const report=", 1)[1].split(", p=report.plot", 1)[0])[
+        "plot"
+    ]
+    for prefix in ("", "merged_"):
+        source = folder / (prefix + "cell_variability.tsv")
+        if not source.exists():
+            continue
+        cells = list(tables.rows(source))
+        data = plot[prefix + "sequences"][cells[0]["dataset"]]
+        saved = {
+            (sample, r[0]): r for sample, rows in data["samples"].items() for r in rows
+        }
+        for field in ("relative_mean", "relative_sd", "count_mean", "count_sd"):
+            matrix = {
+                r["feature"]: r for r in tables.rows(folder / (prefix + field + ".tsv"))
+            }
+            for cell in cells:
+                assert matrix[cell["feature"]][cell["sample"]] == cell[field]
+        for cell in cells:
+            row = saved.get((cell["sample"], cell["feature"]))
+            if not int(cell["detected"]):
+                assert row is None
+                continue
+            for index, metric in enumerate(("count", "relative"), 1):
+                assert row[index][:3] == [
+                    float(cell[metric + "_" + key])
+                    for key in ("mean", "sd", "sd_over_mean")
+                ]
+                means = json.loads(cell[metric + "_workflow_means"])
+                assert row[index][-1] == [means[w] for w in data["workflows"]]
+
+
+def test_full_matrices_and_sparse_report(tmp_path):
+    well_inputs(tmp_path / "reads")
+    out = tmp_path / "report"
+    sensitivity.sensitivity(out, tmp_path / "reads")
+    check_matrix_exports(out)
+    assert any(r["detected"] == "0" for r in tables.rows(out / "cell_variability.tsv"))
+    assert reports.verify(out)
+
+
 def instrument_report(folder):
     """Install error listeners before the report starts, then exercise every menu."""
     capture = """
@@ -267,7 +311,61 @@ def instrument_report(folder):
         requirePanel(cells[1].textContent===cells[ids.length].textContent,"symmetric grid");
         if(d==="groups")requirePanel(cells[1].textContent==="N/A"&&rows[0].textContent.includes("closest compared sample"),"partial pairs");
       }
-      requirePanel(document.querySelector("main table")===$("sequenceRows").querySelector("table"),"sequence table first");
+      requirePanel(document.querySelector("main table")===$("matrixGrid").querySelector("table"),"matrix first");
+      requirePanel($("readDefinition").textContent.endsWith("So 25% means 25 of every 100 reads."),"plain scale");
+      if(ids.length===1)requirePanel(!$("limitsText").textContent.includes("assumed the samples were independent"),"single sample");
+      for(const v of options("sequenceView")){
+        changeMenu("matrixView",v);
+        const dataset=(v==="0"?p.sequences:p.merged_sequences)[d];
+        const summary=new Map(ids.map(id=>[id,new Map(dataset.samples[id].map(r=>[r[0],r]))]));
+        const features=new Set(Object.values(dataset.samples).flat().map(r=>r[0]));
+        for(const limit of options("matrixLimit")){
+          changeMenu("matrixLimit",limit);
+          requirePanel($("matrixGrid").querySelectorAll("tbody tr").length===Math.min(+limit,features.size),"matrix limit");
+        }
+        for(const metric of options("matrixMetric"))for(const color of options("matrixColor")){
+          changeMenu("matrixMetric",metric);changeMenu("matrixColor",color);
+          const source=Object.values(dataset.samples).flat();
+          const high=color==="2"?1:Math.max(...source.map(r=>r[metric][1]));
+          const cells=$("matrixGrid").querySelectorAll("tbody tr");
+          for(const tr of cells)for(const [j,id] of ids.entries()){
+            const feature=tr.cells[0].title,entry=summary.get(id).get(feature)?.[metric],td=tr.cells[j+1];
+            const val=x=>x.toLocaleString("en-US",{minimumFractionDigits:1,maximumFractionDigits:1});
+            const text=entry?(metric==="2"?val(100*entry[0])+"%":val(entry[0])):"0";
+            const split=entry&&entry[5].includes(0);
+            requirePanel(td.textContent===(ids.length>30?"":text)+(split?"*":""),"matrix number or split");
+            const f=entry&&high?Math.min(1,entry[color]/high):0;
+            const stops=[[247,251,255],[222,235,247],[198,219,239],[158,202,225],[107,174,214],[66,146,198],[33,113,181],[8,81,156],[8,48,107]];
+            const k=Math.min(7,Math.floor(8*f));
+            const rgb=stops[k].map((x,i)=>Math.round(x+(stops[k+1][i]-x)*(8*f-k)));
+            requirePanel(td.style.color===(f>=0.715?"white":entry?"black":"rgb(53, 70, 84)"),"contrast");
+            requirePanel(td.style.backgroundColor===(entry?"rgb("+rgb.join(", ")+")":"rgb(222, 222, 222)"),"matrix fill");
+          }
+          for(const order of options("matrixSort"))changeMenu("matrixSort",order);
+        }
+        const button=$("matrixGrid").querySelector("tbody tr:last-child td:last-child button");
+        const feature=button.closest("tr").cells[0].title;
+        button.dispatchEvent(new MouseEvent("mouseover",{bubbles:true}));
+        const tip=$("matrixTip").textContent;
+        requirePanel(!$("matrixTip").hidden&&tip.includes(names.at(-1))&&tip.includes(feature)&&tip.includes("SD / mean")&&dataset.workflows.every(w=>tip.includes(w)),"matrix tooltip");
+        button.click();
+        requirePanel($("sequenceSample").value===ids.at(-1)&&$("cellSelection").textContent===tip.replaceAll("\n"," · "),"matrix drilldown");
+        const present=summary.get(ids.at(-1)).has(feature);
+        requirePanel(present?$("sequenceRows").querySelector("tr.selected")?.cells[0].textContent===feature:tip.includes("No pipeline"),"selected sequence");
+        const absent=$("matrixGrid").querySelector('td[style*="222, 222, 222"] button');
+        if(absent){absent.click();requirePanel($("cellSelection").textContent.includes("No pipeline"),"zero explanation")}
+        const query=$("matrixSearch");query.value=feature;query.dispatchEvent(new Event("input"));
+        requirePanel($("matrixGrid").querySelector("tbody th").title===feature,"search matrix");
+        query.value="";query.dispatchEvent(new Event("input"));
+        const download=HTMLAnchorElement.prototype.click,serialize=XMLSerializer.prototype.serializeToString;
+        let svg="";
+        HTMLAnchorElement.prototype.click=function(){requirePanel(this.download==="probe-matrix.svg","SVG download")};
+        XMLSerializer.prototype.serializeToString=function(node){return svg=serialize.call(this,node)};
+        $("saveMatrix").click();
+        HTMLAnchorElement.prototype.click=download;XMLSerializer.prototype.serializeToString=serialize;
+        const doc=new DOMParser().parseFromString(svg,"image/svg+xml");
+        requirePanel(!doc.querySelector("parsererror")&&names.every(n=>doc.documentElement.textContent.includes(n))&&doc.documentElement.textContent.includes(feature),"exported SVG");
+      }
       requirePanel($("sequences").textContent.includes("SD here is the spread across pipelines. It is not a standard error."),"SD description");
       for(const v of options("sequenceView")){
         changeMenu("sequenceView",v);
@@ -285,6 +383,7 @@ def instrument_report(folder):
               const first=$("sequenceRows").querySelector("tbody tr").cells;
               const entry=cells.find(r=>r[0]===first[0].textContent);
               requirePanel(score(entry)===Math.max(...cells.map(score)),"sequence sort");
+              requirePanel(first[6].textContent.includes(" of "+data.workflows.length+" workflow"),"found by");
               requirePanel(first[1].textContent.includes("±")&&first[2].textContent.includes("%"),"mean and SD");
               requirePanel(first[4].textContent===(entry[m][3]===""?"—":percent(entry[m][3])),"selected shares");
             }
@@ -386,7 +485,7 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
     sensitivity.sensitivity(named, wells, block_name="well")
     large = make(tmp_path, "large", n=31, extras=17)
     ungrouped = make(tmp_path, "ungrouped")
-    a = make(tmp_path, "single", n=1)
+    a = make(tmp_path, "single", n=1, extras=97)
     b = make(tmp_path, "groups", grouped=True)
     c = make(tmp_path, "tested", grouped=True, contrast=True)
     dest = tmp_path / "summary"
@@ -423,35 +522,39 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
         (c, ["ALDEx3 tested a versus b in 4 of 4", "Effect on findings"]),
         (dest, ["Cut length was the top DADA2", "3 of 3 datasets", "Setting ranges"]),
     ]:
-        path = folder / "report.html" if folder == dest else instrument_report(folder)
-        dom = (
-            subprocess.run(
-                [
-                    chrome,
-                    "--headless",
-                    "--disable-gpu",
-                    "--disable-background-networking",
-                    f"--user-data-dir={tmp_path / 'profile'}",
-                    "--dump-dom",
-                    "--virtual-time-budget=500",
-                    path.as_uri()
-                    + ("#dataset=Synthetic&taxon=Maple" if folder == demo else ""),
-                ],
-                capture_output=True,
-                check=True,
-                timeout=45,
-            )
-            .stdout.decode()
-            .split("<script>")[0]
-        )
         if folder != dest:
-            body = dom.split("<body", 1)[1].split(">", 1)[0]
-            assert "data-errors=" not in body and 'data-menus="passed"' in body, (
-                folder.name,
-                body[:300],
+            check_matrix_exports(folder)
+        path = folder / "report.html" if folder == dest else instrument_report(folder)
+        for width in [1280, 390] if folder in [a, named, large] else [1280]:
+            dom = (
+                subprocess.run(
+                    [
+                        chrome,
+                        "--headless",
+                        f"--window-size={width},900",
+                        "--disable-gpu",
+                        "--disable-background-networking",
+                        f"--user-data-dir={tmp_path / 'profile'}",
+                        "--dump-dom",
+                        "--virtual-time-budget=500",
+                        path.as_uri()
+                        + ("#dataset=Synthetic&taxon=Maple" if folder == demo else ""),
+                    ],
+                    capture_output=True,
+                    check=True,
+                    timeout=45,
+                )
+                .stdout.decode()
+                .split("<script>")[0]
             )
-        for phrase in phrases:
-            assert phrase in dom, (folder.name, phrase)
+            if folder != dest:
+                body = dom.split("<body", 1)[1].split(">", 1)[0]
+                assert "data-errors=" not in body and 'data-menus="passed"' in body, (
+                    folder.name,
+                    body[:300],
+                )
+            for phrase in phrases:
+                assert phrase in dom, (folder.name, phrase)
 
 
 def test_constant_outcomes_are_not_review_items(tmp_path):

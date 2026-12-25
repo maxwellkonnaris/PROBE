@@ -71,7 +71,7 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 #pairSearch button:disabled{opacity:.45;cursor:default}
 #pairSearch{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #pairSearch input{max-width:100%}
-.scale{display:inline-block;background:linear-gradient(90deg,hsl(174 51% 96%),hsl(174 51% 25%));width:90px;height:10px;border-radius:3px;margin:0 6px}
+.scale{display:inline-block;background:linear-gradient(90deg,#f7fbff,#6baed6,#08306b);width:90px;height:10px;border-radius:3px;margin:0 6px}
 @media(max-width:700px){
  #yourSamples{padding:12px}
  #yourSamples .figureHead>*{max-width:100%;min-width:0}
@@ -90,6 +90,7 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 #sequenceSample{width:min(320px,100%)}
 #sequenceDepth{margin:10px 0 18px}
 #sequenceControls{border-top:1px solid #dce6eb;margin-top:14px;padding-top:12px}
+#sequenceRows{position:relative}
 #sequenceRows :is(td,th){text-align:right}
 #sequenceRows th{white-space:normal;min-width:95px;z-index:2}
 #sequenceRows :is(th,td):first-child{text-align:left;position:sticky;left:0;min-width:110px;max-width:250px;overflow-wrap:anywhere;white-space:normal}
@@ -122,6 +123,64 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
  .seqAxis .seqTrack{height:20px}
  #markerKey{font-size:12px}
 }
+#matrix h1{margin:0}
+#saveMatrix{border:0;border-radius:8px;background:#00665f;color:white;padding:9px 14px;font:600 14px system-ui;cursor:pointer}
+#matrix .controls{border-top:1px solid #dce6eb;padding-top:12px;margin:14px 0;gap:10px;display:grid;grid-template-columns:1.45fr .8fr 1fr}
+#matrix :is(label,input,select){min-width:0;max-width:100%;font-size:14px}
+#matrixScale{display:flex;align-items:center;gap:8px;font-weight:600}
+#matrixScale i{display:inline-block;width:115px;height:11px;border-radius:3px}
+#matrixGrid{max-height:min(62vh,660px);isolation:isolate;scroll-padding:55px 0 0 160px}
+#matrixGrid table{border-spacing:1px;background:#fff}
+#matrixGrid th{font-size:13px;line-height:1.2;z-index:2;overflow-wrap:anywhere;white-space:normal;text-align:center;max-width:165px;min-width:84px}
+#matrixGrid tr>th:first-child{position:sticky;left:0;min-width:145px;width:175px;max-width:200px;text-align:left;z-index:3}
+#matrixGrid tbody th:first-child{top:auto;z-index:1;background:#f4f7f9;font-weight:550}
+#matrixGrid td{padding:0;border:0}
+#matrixGrid button{border:none;background:transparent;color:inherit;display:block;width:100%;height:100%;min-height:30px;font:600 13px system-ui;cursor:pointer;white-space:nowrap}
+#matrixGrid button:is(:hover,:focus-visible,[aria-pressed=true]){box-shadow:inset 0 0 0 2px #f29938;outline:none}
+#matrixGrid.vertical thead th:not(:first-child){writing-mode:vertical-rl;min-width:23px;padding:5px;max-height:175px;text-align:left}
+#matrixGrid.dense td button{min-width:24px;min-height:27px}
+#matrixTip{position:fixed;z-index:10;background:#102e40;color:white;padding:12px 15px;box-shadow:0 5px 20px #102e4033;border-radius:8px;white-space:pre-line;max-width:min(340px,88vw);overflow-wrap:anywhere;pointer-events:none;font-size:14px;line-height:1.5}
+#cellSelection,#sequenceRows tr.selected td{background:#fff3cf;color:#4a3611}
+#cellSelection{padding:9px 12px;border-left:3px solid #bc6d1f}
+#sequenceRows td:last-child{white-space:normal;text-align:left;min-width:170px;max-width:260px}
+#sequenceRows td:last-child small{display:block;color:#844511;line-height:1.35}
+@media(max-width:700px){
+ #matrix{padding:12px}
+ #matrix .controls{grid-template-columns:1fr 1.5fr}
+ #matrix .controls label:first-child,#matrix .controls label:nth-child(4){grid-column:1/-1}
+ #matrix select{padding:8px 4px}
+ #matrixGrid tr>th:first-child{min-width:110px;width:115px;max-width:135px;padding:6px}
+ #matrixScale i{width:85px}
+ #matrixGrid th{font-size:12px}
+}
+/* Shared figure typography and axes */
+.workflow{color:#182333;background:#f5f6f8}
+.workflow :is(#matrix,#sequences,#results,#yourSamples){background:#fff;border-radius:5px;border-color:#dce0e5;box-shadow:none}
+.workflow :is(#matrixGrid,#sequencePlot,#pairGrid,#markerKey){font-family:Arial,sans-serif;font-variant-numeric:tabular-nums}
+#matrixGrid th,#matrixGrid tbody th:first-child{background:#fff;color:#182333;border:0;font-weight:400}
+#matrixGrid thead th{border-bottom:1px solid #738194;font-weight:600}
+#matrixGrid tbody th:first-child{padding:5px 8px 5px 0;line-height:1.2}
+#matrixGrid button{font:13px Arial,sans-serif;padding:0 4px}
+#matrixGrid.vertical tr>th:first-child{min-width:130px;width:142px}
+#matrixGrid.vertical:not(.dense) button{font-size:12px;min-width:43px;padding:0 2px}
+#matrixGrid.vertical thead th:not(:first-child){writing-mode:vertical-rl;text-orientation:mixed;padding:6px 4px;white-space:nowrap;max-height:none}
+#matrixScale{font:14px Arial,sans-serif;color:#182333}
+#matrixScale i{height:12px;width:150px;border-radius:0;border:1px solid #dce0e5}
+#matrixScale strong{margin-right:6px}
+#matrix .controls{padding:10px 0 12px;border-bottom:1px solid #e2e6ea;gap:9px 14px}
+#matrix .controls label{font-size:12px;color:#425064;font-weight:600}
+#matrix .controls :is(select,input){color:#14273d;background:white;border:1px solid #c6cfd9;padding:6px;border-radius:4px;font-size:14px}
+#saveMatrix,#results #saveFigure{background:#fff;color:#075692;border:1px solid #b2c8d8;border-radius:5px}
+#saveMatrix:hover,#results #saveFigure:hover{background:#eef6fd}
+#markerKey i,.workflowMean{outline:none}
+[data-shape="1"]{border-radius:0!important}
+[data-shape="2"]{border-radius:0!important;clip-path:polygon(50% 0,100% 100%,0 100%)}
+[data-shape="3"]{border-radius:0!important;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+[data-shape="4"]{border-radius:0!important;clip-path:polygon(0 0,100% 0,50% 100%)}
+[data-shape="5"]{border-radius:0!important;clip-path:polygon(0 33%,33% 33%,33% 0,67% 0,67% 33%,100% 33%,100% 67%,67% 67%,67% 100%,33% 100%,33% 67%,0 67%)}
+.seqTrack .sdBar{height:2px;background:#506070}
+@media(min-width:900px){.workflow main{max-width:1200px;width:96%}#matrix .controls{grid-template-columns:1.45fr .85fr 1.2fr 1.32fr .53fr 1.2fr}}
+@media(max-width:700px){#matrixScale i{width:90px}#matrixGrid.vertical tr>th:first-child{min-width:112px;width:112px}}
 </style>
 <header id="head"></header>
 <main>
@@ -134,6 +193,23 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
 
 <p id="scope" class="small"></p></div></section>
+<section id="matrix" hidden>
+<div class="figureHead"><h1>All samples at a glance</h1><button id="saveMatrix">Download SVG</button></div>
+<p class="small">Number = average across pipelines. Color = how much the pipelines disagree. This SD is not a standard error.</p>
+<div class="controls">
+<label>Number<select id="matrixMetric"><option value="2">Estimated relative abundance</option><option value="1">Sampled count</option></select></label>
+<label>Color<select id="matrixColor"><option value="1">SD</option><option value="2">SD / mean</option></select></label>
+<label id="matrixResolution">Sequences<select id="matrixView"><option value="0">Counted separately</option><option value="1">Merged at 97%</option></select></label>
+<label>Sort rows<select id="matrixSort"><option value="mean">Highest mean</option><option value="sd">Largest SD in any sample</option></select></label>
+<label>Show<select id="matrixLimit"><option>20</option><option>50</option><option>100</option></select></label>
+<label>Search all sequences<input id="matrixSearch" type="search" placeholder="Sequence ID or name"></label>
+</div>
+<div class="figureHead small"><span id="matrixCount"></span><span id="matrixScale"></span></div>
+<div id="matrixGrid" class="wrap" tabindex="0" aria-label="Sequence means by sample"></div>
+<p class="small" id="matrixFoot">* at least one workflow never reports it, so the mean hides a split.</p>
+<p class="small" id="matrixMissing" hidden>Gray means no pipeline reported the sequence in that sample.</p>
+<div id="matrixTip" role="tooltip" hidden></div>
+</section>
 <section id="sequences" hidden>
 <div class="figureHead"><h1>How much does each sequence change?</h1><label>Sample<select id="sequenceSample"></select></label></div>
 <div class="controls"><label>Show<select id="sequenceMetric"><option value="2">Estimated relative abundance</option><option value="1">Sampled counts</option></select></label>
@@ -146,6 +222,7 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 <label>Search sequences<input id="sequenceQuery" type="search" placeholder="Sequence ID or name"></label>
 <label>Sort by<select id="sequenceSort"><option value="mean">Highest mean relative abundance</option><option value="sd">Largest SD</option></select></label>
 </div>
+<p id="cellSelection" class="small" hidden></p>
 <p id="sequenceHelp" class="small"></p>
 <div id="sequenceRows" class="wrap"></div>
 </section>
