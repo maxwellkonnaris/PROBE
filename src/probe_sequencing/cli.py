@@ -114,6 +114,16 @@ def register(cmd):
         help="Compare complete, primer-free DADA2, UNOISE and OTU workflows. Uses all reads and requires local tools.",
     )
     c.add_argument(
+        "--only",
+        nargs="+",
+        metavar="NAME",
+        help="Run only these FASTQ workflows (DADA2, UNOISE, OTU, Swarm, mothur, Deblur).",
+    )
+    c.add_argument(
+        "--dataset-name",
+        help="Name this FASTQ study. Match the dataset column in study metadata.",
+    )
+    c.add_argument(
         "--swarm",
         action="store_true",
         help="Include Swarm v3 with VSEARCH merging and chimera checks.",

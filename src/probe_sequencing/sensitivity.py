@@ -241,7 +241,7 @@ def pilot(folder, options, inventory, traces=None):
             raise ValueError("Provide at least one sequence in reference.tsv")
         datasets = [
             (
-                "Reads",
+                options.get("dataset_name", "Reads"),
                 amplicons.collect(
                     folder, options["reads_per_sample"], options["seed"], inventory
                 ),
@@ -700,6 +700,8 @@ def sensitivity(
     verified_genus=None,
     null_splits=None,
     null_group=None,
+    only=None,
+    dataset_name=None,
 ):
     limit = reads_per_sample
     reads_per_sample = 5000 if limit is None else limit
@@ -793,6 +795,34 @@ def sensitivity(
         workflows = workflows or "workflow" in next(
             records(folder, "design.tsv", "run"), {}
         )
+    if dataset_name is not None:
+        if (
+            precomputed
+            or demo
+            or not dataset_name.strip()
+            or any(c in dataset_name for c in "\r\n\t")
+            or dataset_name.endswith(" · genus")
+        ):
+            raise ValueError(
+                "Use a nonempty, single-line --dataset-name for FASTQ inputs."
+            )
+        opts["dataset_name"] = dataset_name.strip()
+        for name in ("groups.tsv", "blocks.tsv", "truth.tsv"):
+            if any(
+                r["dataset"] != opts["dataset_name"]
+                for r in records(folder, name, "dataset")
+            ):
+                raise ValueError(
+                    f"Match the dataset column in {name} to --dataset-name."
+                )
+    if only is not None:
+        if precomputed or (
+            not expected and (vsearch or dada2 or swarm or mothur or deblur)
+        ):
+            raise ValueError(
+                "Use --only with FASTQ inputs and omit other workflow selection flags."
+            )
+        workflows = True
     if (swarm or mothur or deblur) and (not workflows or precomputed):
         raise ValueError(
             "Select additional tools only with --workflows and FASTQ inputs"
@@ -823,8 +853,13 @@ def sensitivity(
             raise ValueError(
                 "Plan and overlap options apply only to workflow FASTQ inputs"
             )
-        if not precomputed and not (vsearch or dada2 or swarm or mothur or deblur):
-            vsearch = dada2 = True
+        if not precomputed:
+            selected = wf.selection(only, dada2, vsearch, swarm, mothur, deblur)
+            if only is not None:
+                opts["only"] = selected
+            dada2 = "DADA2" in selected
+            vsearch = "UNOISE" in selected or "OTU" in selected
+            swarm, mothur, deblur = (w in selected for w in wf.NAMES[3:])
         joint = True
         if deblur and not (vsearch or dada2 or swarm or mothur):
             no_workflow_splits = True
@@ -1003,7 +1038,7 @@ def sensitivity(
             and not (folder / "reference.tsv").is_file()
             and not any((folder / "databases").glob("*.tsv"))
         ):
-            align = {"Reads"}
+            align = {opts.get("dataset_name", "Reads")}
         if align and any(d in align for d, s in truth):
             raise ValueError(
                 "Supply reference.tsv or feature_map.tsv to align truth and sequence identifiers"

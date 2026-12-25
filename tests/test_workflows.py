@@ -476,3 +476,44 @@ def test_workflow_curve_and_cells_in_chrome(tmp_path, monkeypatch):
     assert "Usable splits" in page and "Fewer than 10 reference features" in page
     assert "Significant in 3 of 3 finished runs" in page
     assert "across 3 of 3 finished runs with usable tests" in page
+
+
+@pytest.mark.parametrize("extra", ["Swarm", "mothur", "Deblur"])
+def test_additive_workflows_and_only(tmp_path, extra, capsys):
+    src = tmp_path / "library"
+    src.mkdir()
+    for k in (1, 2):
+        (src / f"S_R{k}.fastq").write_text(
+            f"@r/{k}\n" + "ACGT" * 30 + "\n+\n" + "I" * 120 + "\n"
+        )
+
+    def plan(name, **kw):
+        dest = tmp_path / name
+        sensitivity.sensitivity(
+            dest,
+            src,
+            workflows=True,
+            amplicon_length=170,
+            dataset_name="Two wells",
+            plan_only=True,
+            **kw,
+        )
+        design = list(tables.rows(dest / "design.tsv"))
+        assert {r["dataset"] for r in design} == {"Two wells"}
+        return {r["workflow"] for r in design}
+
+    assert plan("full", **{extra.lower(): True}) == {"DADA2", "UNOISE", "OTU", extra}
+    assert plan("subset", only=["otu", extra]) == {"OTU", extra}
+    assert "Skipped: DADA2, UNOISE" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="Choose --only"):
+        plan("bad", only=["other"])
+
+
+def test_progress_includes_failed_runs(capsys, monkeypatch):
+    times = iter([0, 10, 25])
+    monkeypatch.setattr(workflows.time, "monotonic", lambda: next(times))
+    rows = [dict(workflow="OTU", run=str(i)) for i in range(2)]
+    assert list(workflows.progress(rows)) == rows
+    output = capsys.readouterr().err
+    assert "1/2 runs finished" in output and "0m 10s" in output
+    assert "2/2 runs finished" in output and "0m 00s" in output

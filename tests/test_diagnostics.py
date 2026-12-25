@@ -451,7 +451,7 @@ def test_deblur_validation_only_and_import_guard(tmp_path, monkeypatch):
         extra_workflows, "deblur", lambda *args: ({"S": {"A" * 80: 1}}, {"S": {}})
     )
     dest = tmp_path / "out"
-    result = sensitivity.sensitivity(dest, folder, workflows=True, deblur=True)
+    result = sensitivity.sensitivity(dest, folder, workflows=True, only=["Deblur"])
     assert result["summary"]["pipelines"] == 0
     assert (dest / "native_counts.tsv").exists()
     assert not (dest / "workflow_shares.tsv").exists()

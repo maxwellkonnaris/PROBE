@@ -3,6 +3,8 @@
 import json
 import math
 import subprocess
+import sys
+import time
 from collections import Counter
 from importlib.resources import as_file
 from itertools import combinations, product
@@ -14,6 +16,52 @@ from . import reads, tables, tools
 
 DADA = "https://benjjneb.github.io/dada2/tutorial.html"
 VSEARCH = "https://manpages.debian.org/testing/vsearch/vsearch.1.en.html"
+
+
+NAMES = ("DADA2", "UNOISE", "OTU", "Swarm", "mothur", "Deblur")
+
+
+def selection(only, dada2, vsearch, swarm, mothur, deblur):
+    if only is not None:
+        lookup = {w.lower(): w for w in NAMES}
+        if not only or any(w.lower() not in lookup for w in only):
+            raise ValueError("Choose --only from " + ", ".join(NAMES))
+        chosen = {lookup[w.lower()] for w in only}
+    else:
+        chosen = {
+            w
+            for w, enabled in zip(
+                NAMES, (dada2, vsearch, vsearch, swarm, mothur, deblur)
+            )
+            if enabled
+        }
+        if not chosen or swarm or mothur or deblur:
+            chosen.update(NAMES[:3])
+    selected = [w for w in NAMES if w in chosen]
+    skipped = [w for w in NAMES if w not in chosen]
+    print(
+        "Selected workflows: "
+        + ", ".join(selected)
+        + ". Skipped: "
+        + (", ".join(skipped) or "none")
+        + ".",
+        file=sys.stderr,
+        flush=True,
+    )
+    return selected
+
+
+def progress(design):
+    start = time.monotonic()
+    total = len(design)
+    for done, row in enumerate(design, 1):
+        yield row
+        remaining = round((time.monotonic() - start) * (total - done) / done)
+        print(
+            f"{done}/{total} runs finished · {row['workflow']} {row['run']} · estimated time left {remaining // 60}m {remaining % 60:02d}s",
+            file=sys.stderr,
+            flush=True,
+        )
 
 
 def defaults(paired):
@@ -276,12 +324,17 @@ def plan(folder, options, inventory, libs=None):
     extra_workflows.configure(
         options, paired, typical, folder, enabled, stress, lengths
     )
+    only = options.get("only")
+    if only:
+        enabled = {k: v for k, v in enabled.items() if k in only}
     path = folder / "workflows.tsv"
     if path.exists():
         for r in tables.rows(
             path, ("workflow", "setting", "value", "reason", "source")
         ):
             w, k = r["workflow"], r["setting"]
+            if only and w in NAMES and w not in only:
+                continue
             if (
                 w not in enabled
                 or k not in enabled[w]
@@ -442,7 +495,7 @@ def plan(folder, options, inventory, libs=None):
             runs.append(
                 dict(
                     run=run,
-                    dataset="Reads",
+                    dataset=options.get("dataset_name", "Reads"),
                     background=run,
                     step="joint",
                     tool=w,
@@ -821,7 +874,7 @@ def execute(libs, design, opts, inventory, traces):
 def run_grid(sources, design, opts, inventory, traces):
     matrices, tracking, mappings, errors = {}, [], {}, {}
     sizes = {r["sample"]: r["available"] for r in inventory}
-    for row in design:
+    for row in progress(design):
         run, w = row["run"], row["workflow"]
         role = row["role"]
         libs = sources.get(role, sources["choice"])

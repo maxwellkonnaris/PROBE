@@ -19,7 +19,7 @@ button,a.action{display:inline-block;cursor:pointer;border:0;font:inherit;font-w
 <label>Start with<select id="mode"><option value="demo">Example · two synthetic workflows</option><option value="plan">FASTQ · review a workflow plan</option><option value="run">FASTQ · run complete workflows</option><option value="import">Existing runs · design and counts</option><option value="summary">Finished studies · compare settings</option><option value="matrix">Count matrices · compare methods</option></select></label>
 <div id="hint"></div>
 <div id="source" hidden><label>Input folder<input id="folder" placeholder="reads"></label><small>Enter a path relative to your workspace or choose a folder below.</small><div id="files"></div></div>
-<div id="fastq" hidden><label>Longest primer-free insert in bases<input id="length" type="number" min="1" placeholder="Required for paired reads"></label>
+<div id="fastq" hidden><label>Dataset name<input id="studyName" placeholder="Reads"></label><label>Longest primer-free insert in bases<input id="length" type="number" min="1" placeholder="Required for paired reads"></label>
 <label>Workflows<select id="engine"><option value="">DADA2 and VSEARCH</option><option value="dada2">DADA2 only</option><option value="vsearch">VSEARCH only</option><option value="swarm">Swarm only</option><option value="mothur">mothur only</option><option value="deblur">QIIME 2 Deblur · validation only</option><option value="five">DADA2, VSEARCH, Swarm and mothur</option><option value="all">Five workflows + Deblur validation</option></select></label>
 <label><input id="baseline" type="checkbox"> Baselines only, without splits or stress tests</label>
 <label><input id="halves" type="checkbox" checked> Include complementary split controls</label></div>
@@ -52,7 +52,7 @@ $("baseline").onchange=()=>{$("halves").disabled=$("baseline").checked};
 function request(){const m=$("mode").value;let command="sensitivity",a={output:$("output").value.trim()};
  if(m==="summary"){command="summarize";a.directories=$("directories").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
  else if(m==="demo")command="demo";else if(m==="matrix"){command="benchmark";a.matrices=$("matrices").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
- else{a.inputs=$("folder").value.trim();if(m!=="import"){a.workflows=true;a.baseline_only=$("baseline").checked;a.plan_only=m==="plan";a.no_workflow_splits=!$("halves").checked;if($("length").value)a.amplicon_length=Number($("length").value);if(["all","five"].includes($("engine").value))Object.assign(a,{dada2:true,vsearch:true,swarm:true,mothur:true,deblur:$("engine").value==="all"});else if($("engine").value)a[$("engine").value]=true}
+ else{a.inputs=$("folder").value.trim();if(m!=="import"){a.workflows=true;if($("studyName").value.trim())a.dataset_name=$("studyName").value.trim();a.baseline_only=$("baseline").checked;a.plan_only=m==="plan";a.no_workflow_splits=!$("halves").checked;if($("length").value)a.amplicon_length=Number($("length").value);if(["all","five"].includes($("engine").value))Object.assign(a,{dada2:true,vsearch:true,swarm:true,mothur:true,deblur:$("engine").value==="all"});else if($("engine").value)a.only=$("engine").value==="vsearch"?["UNOISE","OTU"]:[$("engine").value]}
  if(!$("da").hidden){for(const k of ["case","control","null_group"])if($(k).value.trim())a[k]=$(k).value.trim();if($("null_splits").value)a.null_splits=Number($("null_splits").value)}}
  return {request:{command,arguments:a}}}
 const urls=[];
