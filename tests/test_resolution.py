@@ -63,6 +63,14 @@ def test_merge_preserves_depth_and_recomputes_controls(tmp_path):
     assert any(
         float(r["difference_pct"]) > 0 for r in tables.rows(dest / "effect_points.tsv")
     )
+    page = (dest / "report.html").read_text(encoding="utf8")
+    payload = json.loads(
+        page.split("const report=", 1)[1].split(", p=report.plot", 1)[0]
+    )["plot"]
+    assert payload["figure"]["test"]["categories"][2]["pct"] == pytest.approx(100)
+    assert payload["merged_figure"]["test"]["categories"][2]["pct"] == 0
+    assert {r["representative"] for r in payload["cluster_map"]} == {c}
+    assert {r["reads"] for r in payload["cluster_profiles"]} == {30}
     assert resolution.cluster({b: b, c: c, other: other}, {b: 10, c: 100}, 1) == {
         b: c,
         c: c,

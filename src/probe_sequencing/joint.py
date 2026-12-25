@@ -1329,6 +1329,21 @@ def report(root, summary, opts, sections):
             d: {f for f, v in items if v[0] is not None}
             for d, items in detail["taxa"].items()
         }
+        representatives = {
+            (r["dataset"], r["feature"]): r["representative"]
+            for r in sections.get("merged_map", [])
+            if r["feature"] in priority.get(r["dataset"], ())
+        }
+        clusters = {(d, rep) for (d, _), rep in representatives.items()}
+        detail["cluster_map"] = [
+            dict(dataset=d, feature=f, representative=rep)
+            for (d, f), rep in representatives.items()
+        ]
+        detail["cluster_profiles"] = [
+            r
+            for r in sections.get("merged_taxon_profiles", [])
+            if (r["dataset"], r["feature"]) in clusters
+        ]
         detail["merged_missing"] = [
             r
             for r in sections.get("merged_missing", [])

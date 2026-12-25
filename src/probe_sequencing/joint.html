@@ -138,10 +138,17 @@ function taxonPage(d,pick){
      box.append(el("p","Group-zero flags in "+flagged+" pipelines. See taxon_profiles.tsv for the full record."));
      return
    }
+   const rep=pick("cluster_map").find(r=>r.feature===f)?.representative;
+   if(rep){
+     const cluster=new Map(pick("cluster_profiles").filter(r=>r.feature===rep).map(r=>[r.run,r]));
+     show("Exact sequence and 97% cluster · "+rep,
+       ["Pipeline","Exact reads","Cluster reads",...(report.settings.case?["Exact finding","Cluster finding"]:[])],
+       runs.map(([id,n,state])=>[id,n,cluster.get(id)?.reads??"Unavailable",...(report.settings.case?[state,cluster.get(id)?.state??"Unavailable"]:[])]));
+   }
    const absent=pick("merged_missing").filter(r=>r.feature===f);
    if(absent.length){
      const wrap=el("div");wrap.className="wrap";
-     box.append(el("h3","When the exact sequence was absent"),wrap);
+     box.append(el("h3","When the sequence was not reported separately"),wrap);
      table(wrap,["Pipeline","Workflow","97% comparison"],absent.map(r=>[r.run,r.workflow,r.status]));
    }
    const flags=runs.filter(r=>r[2]==="significant"&&r[3]);

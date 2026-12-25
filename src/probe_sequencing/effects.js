@@ -123,8 +123,8 @@ function results(d,pick){
  }
  if($("results").hidden)return;
  const settings=drawFigure(views,noun,d);
- const first=views[0].a, ref=["blocks","groups","samples"].find(k=>first.has(k)), key=first.has("workflows")?"workflows":"settings";
- const target={blocks:"blocks",groups:"groups",samples:"samples"}[ref];
+ const first=views[0].a, ref=["blocks","groups","samples","same"].find(k=>first.has(k)), key=first.has("workflows")?"workflows":"settings";
+ const target={blocks:"blocks",groups:"groups",samples:"samples",same:"samples within the same block"}[ref];
  const subject=key==="workflows"?"between workflows":"between settings within a workflow";
  let lead="Estimated relative abundance in the samples and pipelines tested.";
  if(first.has(key)){
@@ -134,7 +134,7 @@ function results(d,pick){
  $("resultLead").textContent=lead;
  const paragraphs=[lead+" "+info.text.split(". ")[0].replace(/\.$/,"")+". The study included "+units+"."];
  for(const v of views){
-   const values=Object.entries(comparisons).filter(([k])=>v.a.has(k)&&k!==key&&k!==ref).map(([k,t])=>percent(v.a.get(k).mean)+" "+(k==="reads"?"between separate read sets (approximate)":t.toLowerCase()));
+   const values=Object.entries(comparisons).filter(([k])=>v.a.has(k)&&k!==key&&(!first.has(key)||k!==ref)).map(([k,t])=>percent(v.a.get(k).mean)+" "+(k==="reads"?"between separate read sets (approximate)":t.toLowerCase()));
    if(values.length)paragraphs.push(v.name+" — mean differences in estimated relative abundance were "+values.join(", ")+".");
  }
  if(settings.length)paragraphs.push("The largest mean differences when only one setting changed were "+settings.slice(0,3).map(r=>r.name+" ("+r.series.map(v=>v?percent(v.mean):"unavailable").join(" and ")+")").join(", ")+(merged?", in exact and merged order.":"."));
@@ -144,8 +144,8 @@ function results(d,pick){
    const c=v.coverage,total=v.categories.reduce((n,b)=>n+b.n,0), affected=v.categories[2];
    paragraphs.push(v.name+" — "+(c.every||0)+" of "+total+" "+(v===views[0]?noun:"clusters")+" were reported by every pipeline and held "+percent(c.every_pct||0)+" of assigned reads. Pipeline choice accounted for at least as much variation as sample differences for "+affected.n+" ("+percent(affected.pct)+" of assigned reads).");
  }
- if(merged){
-   const c=base.coverage||{};
+ if(merged&&base.coverage){
+   const c=base.coverage;
    paragraphs.push("Of the sequences not reported separately in every pipeline, "+(c.merged||0)+" had another cluster member wherever missing and "+(c.not_found||0)+" were not found in at least one pipeline even after merging.");
  }
  $("mergingLimit").textContent=merged?"A cluster match is consistent with merging. It cannot establish where individual reads went. Merging can hide real differences between close relatives.":genus?"These comparisons use assigned genera.":"The 97% comparison requires shared DNA sequences and VSEARCH. Named features alone do not support merging.";
@@ -154,6 +154,7 @@ function results(d,pick){
  if(tested){
    const findings=views.map(v=>{
      const f=v.findings;
+     if(info.pipelines<2)return v.name+" — one finished pipeline cannot establish whether a finding holds across pipelines.";
      return v.name+" — "+(Object.keys(f).length? (f.all||0)+" retained direction and BH significance in every finished pipeline, "+(f.some||0)+" were significant in some, "+(f.none||0)+" in none, "+(f.reversed||0)+" reversed direction and "+(f.incomplete||0)+" had incomplete tests.":"No evaluable findings.");
    });
    $("conclusion").textContent=findings.join(" ");
@@ -165,7 +166,7 @@ function results(d,pick){
  if(first.size)clauses.push("a, Difference in estimated relative abundance, measured as half the sum of absolute differences (0% identical, 100% no shared "+noun+"). Workflow comparisons use mean profiles. Settings comparisons average distinct configurations within workflows.");
  if(first.has("reads"))clauses.push("Separate reads are approximated by the split-half difference divided by √2. This estimate may be too high.");
  if(settings.length)clauses.push("b, Mean difference when only one setting changes.");
- if(first.size||settings.length)clauses.push("Points represent samples or sample pairs averaged over eligible pipelines. Bars are means with equal weight per workflow and per represented block or block pair.");
+ if(first.size||settings.length)clauses.push("Points represent samples or sample pairs averaged over eligible pipelines. Bars show means with equal weight per eligible workflow"+(info.blocked?" and per represented block or block pair.":" and per sample or sample pair."));
  if(base.categories.length)clauses.push("c, Assigned reads grouped by how "+noun+" varied across pipelines. Counts follow the order of the bars. "+(base.coverage.constant?"Sequences with no variation on either axis are grouped with stable sequences.":""));
  $("legend").textContent=clauses.join(" ");
  $("copyResults").textContent="Copy results";$("copyLegend").textContent="Copy legend";
