@@ -197,7 +197,7 @@ function workflowView(d,pick,reset){
  const metrics=[...new Set(all.map(r=>r.outcome))];
  if(reset)$("metric").replaceChildren(...metrics.map(m=>new Option(outcomes[m],m)));
  const m=$("metric").value,rows=all.filter(r=>r.outcome===m),overall=rows.filter(r=>r.workflow==="All");
- const checks=pick("workflow_status"),names=checks.filter(r=>r.finished===r.planned).map(r=>r.workflow);
+ const checks=pick("workflow_status"),names=checks.filter(r=>r.finished>0).map(r=>r.workflow);
  const excluded=checks.filter(r=>r.finished!==r.planned);
  const genus=d.endsWith(" · genus");
  const control=$("workflow");
@@ -207,11 +207,13 @@ function workflowView(d,pick,reset){
  const max=size.sort((a,b)=>m==="composition"?b.composition_moved_pct-a.composition_moved_pct:b.mean_absolute_count_sum-a.mean_absolute_count_sum)[0];
  $("lead").textContent=!scope.length?"The planned comparison is unavailable.":!scope[0].total?"No variation in "+outcomes[m]+" for this selection.":w==="All"?pct(overall[0].share_pct)+" of the variation in "+outcomes[m].replace(/^[A-Z](?=[a-z])/,s=>s.toLowerCase())+" is between workflows.":w+" · "+settingName(scope[0].source)+" accounts for "+pct(scope[0].share_pct)+" of variation within this workflow.";
  $("evidence").textContent=!scope.length?"Review failed or empty samples in Details.":w==="All"&&max&&["counts","composition"].includes(m)?max.workflow_a+" vs "+max.workflow_b+" — "+(m==="composition"?pct(max.composition_moved_pct)+" of mean relative abundance redistributed.":"absolute differences in mean counts sum to "+decimal(max.mean_absolute_count_sum)+" reads per sample."):"";
- $("action").textContent=w==="All"?"Select a workflow to examine its own settings. Each workflow receives equal weight.":"Shares use this workflow’s variance. Interactions capture changes that depend on several settings together.";
+ $("action").textContent=w==="All"?"Select a workflow to examine its own settings. Each workflow receives equal weight.":"Shares use this workflow’s variance. Check matched changes and the surviving settings in Details.";
  const omissions=pick("workflow_omissions").filter(r=>r.outcome===m&&(w==="All"||r.workflow===w));
  const flips=omissions.filter(r=>r.changed&&!r.leader_fixed);
  if(flips.length)$("action").textContent="The leading setting changes when an option is omitted. Check Details before choosing.";
- if(excluded.length)$("action").textContent="Incomplete workflows excluded — "+excluded.map(r=>r.workflow+" ("+r.finished+"/"+r.planned+" finished)").join(", ")+". See affected samples in Details.";
+ if(scope[0]?.source==="Unresolved")$("lead").textContent=w+" · The surviving runs cannot separate these settings.";
+ if(scope[0]?.source==="Residual"&&scope[0].total)$("lead").textContent=w+" · "+pct(scope[0].share_pct)+" of variation remains unexplained by individual settings.";
+ if(excluded.length)$("action").textContent="Shares use finished main runs only — "+excluded.map(r=>r.workflow+" ("+r.finished+"/"+r.planned+" finished)").join(", ")+". See affected samples in Details.";
  $("scope").textContent=main.length+" main runs · "+runs.filter(r=>r.role.startsWith("half")).length+" split controls · "+runs.filter(r=>r.role==="stress").length+" stress run"+(runs.filter(r=>r.role==="stress").length===1?"":"s")+" excluded · "+runs.filter(r=>r.status!=="finished").length+" failed or empty runs"+(grid?" · "+grid.samples+" samples":"");
  $("overview").hidden=!scope.length;
  const unit={counts:" reads (sum)",composition:"% moved",richness:" features",zeros:" zeros",detection:" features",depth:" reads",findings:" calls"}[m];
@@ -223,7 +225,7 @@ function workflowView(d,pick,reset){
  if(w!=="All"&&scope.length&&scope[0].mean_change!=="")$("evidence").textContent="Matched settings differed by "+magnitude(scope[0])+" on average.";
  if(genus)$("scope").textContent+=" · "+decimal(main.reduce((a,r)=>a+r.unclassified,0))+" unclassified reads across main runs";
  $("workflowInfo").hidden=false;
- $("workflowInfo").textContent="The split column shows noise in percentage points of total variation. A dash means unavailable. Matched changes average pairs differing only at the named setting. Descriptive comparison of the declared grid. Count distances sum absolute differences across features. Composition distances use half the sum of absolute differences in proportions. Both compare workflow means within each sample. See workflow_shares.tsv for the complete breakdown.";
+ $("workflowInfo").textContent="The split column shows noise in percentage points of total variation. A dash means unavailable. Matched changes average pairs differing only at the named setting. Shares describe finished runs. On uneven grids the residual includes unresolved interactions. Unresolved means the settings cannot be separated. Count distances sum absolute differences across features. Composition distances use half the sum of absolute differences in proportions. Both compare workflow means within each sample. See workflow_shares.tsv for the complete breakdown.";
  $("partition").parentElement.querySelector("h2").textContent="What was compared?";
  $("workflowInfo").previousElementSibling.hidden=true;
  $("partition").hidden=true;$("detection").hidden=true;
@@ -242,9 +244,9 @@ function workflowView(d,pick,reset){
    panel("Which findings varied?","Includes incomplete evidence and changes in significance.","conclusions",pick("conclusions").filter(r=>r.conclusion!=="Direction and BH significance retained"));
    panel("ALDEx3 tests","Skipped tests remain unavailable.","conclusion_runs",pick("conclusion_runs"))
  }
- panel("How far apart were the workflows?","Means over the declared main settings. A read can contribute to both a loss and a gain in the absolute count sum.","workflow_distances",size,true);
- panel("Which workflows finished?","Only complete workflow grids enter this comparison.","workflow_status",checks,true);
- panel("What failed or lost a sample?","The failed pipeline, settings and affected samples stay available even when the workflow is excluded.","run_status",runs.filter(r=>r.status!=="finished").map(r=>({run:r.run,workflow:r.workflow,role:r.role,status:r.status,empty_samples:r.empty_samples,reason:r.reason,settings:r.configuration})),true);
+ panel("How far apart were the workflows?","Means over the finished main settings. A read can contribute to both a loss and a gain in the absolute count sum.","workflow_distances",size,true);
+ panel("Which workflows finished?","Workflows with at least one finished main run enter the comparison. A single surviving run gives no within-workflow split.","workflow_status",checks,true);
+ panel("What failed or lost a sample?","The failed pipeline, settings and affected samples stay available even when that run is excluded.","run_status",runs.filter(r=>r.status!=="finished").map(r=>({run:r.run,workflow:r.workflow,role:r.role,status:r.status,empty_samples:r.empty_samples,reason:r.reason,settings:r.configuration})),true);
  panel("Does omitting one option change the leader?","Each row recomputes the split with one level removed. Leader fixed means the omission left the leading setting with only one possible value.","workflow_omissions",omissions.sort((a,b)=>Number(b.changed&&!b.leader_fixed)-Number(a.changed&&!a.leader_fixed)),flips.length>0);
  const baseline=view.filter(r=>r.role==="choice"&&String(r.baseline).toLowerCase()==="true");
  panel("Baseline workflows","First declared level of every setting. Assigned reads are means per sample on the common coordinates.","design",baseline.map(r=>({workflow:r.workflow,run:r.run,assigned:r.assigned,status:r.status,settings:r.configuration})),true);

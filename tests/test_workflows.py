@@ -135,13 +135,20 @@ def test_nested_import_retains_stress_and_rare(tmp_path, monkeypatch, halves):
     assert reports.verify(dest)["verified"] > 0
 
 
-def test_missing_main_result_keeps_intact_workflows(tmp_path):
+def test_missing_main_result_keeps_surviving_configurations(tmp_path):
     fixture(tmp_path / "inputs", True)
     result = sensitivity.sensitivity(tmp_path / "out", tmp_path / "inputs")
     assert result["summary"]["failed"] == 1
     assert any("excluded" in s for s in result["summary"]["warnings"])
     shares = list(tables.rows(tmp_path / "out/workflow_shares.tsv"))
-    assert {r["workflow"] for r in shares} == {"All", "two"}
+    assert {r["workflow"] for r in shares} == {"All", "one", "two"}
+    assert float(shares[0]["variance"]) == pytest.approx(20.25)
+    assert {r["run"] for r in tables.rows(tmp_path / "out/taxon_profiles.tsv")} == {
+        "A",
+        "C",
+        "D",
+    }
+    assert all(r["share_pct"] == "" for r in shares if r["workflow"] == "one")
     assert any(
         r["source"] == "identity" and float(r["mean_change"]) == pytest.approx(2)
         for r in shares
@@ -150,6 +157,62 @@ def test_missing_main_result_keeps_intact_workflows(tmp_path):
     assert {
         r["workflow"] for r in tables.rows(tmp_path / "out/workflow_omissions.tsv")
     } == {"two"}
+
+
+def test_partial_factorial_keeps_all_finished_cells_and_controls(tmp_path):
+    src = tmp_path / "inputs"
+    fixture(src, fail=True, halves=True)
+    design = list(tables.rows(src / "design.tsv"))
+    counts = list(tables.rows(src / "counts.tsv"))
+    for row in list(design):
+        if row["role"] == "stress":
+            row["configuration"] = json.dumps({"cut": ["one", 0], "pool": ["one", 2]})
+            continue
+        if row["workflow"] != "one":
+            continue
+        cfg = json.loads(row["configuration"])
+        row["configuration"] = json.dumps(dict(cfg, cut=["one", 0]))
+        run = row["run"] + "long"
+        design.append(
+            dict(row, run=run, configuration=json.dumps(dict(cfg, cut=["one", 1])))
+        )
+        for i in range(6):
+            counts.append(
+                dict(
+                    run=run,
+                    sample=str(i),
+                    feature="X",
+                    count=8 if run.startswith("A") else 13,
+                )
+            )
+    src = tmp_path / "partial"
+    src.mkdir()
+    tables.write_rows(src / "design.tsv", design)
+    tables.write_rows(src / "counts.tsv", counts)
+    dest = tmp_path / "out"
+    sensitivity.sensitivity(dest, src)
+    rows = [
+        r
+        for r in tables.rows(dest / "workflow_shares.tsv")
+        if r["workflow"] == "one" and r["outcome"] == "counts"
+    ]
+    assert {r["source"] for r in rows} == {"cut", "pool", "Residual"}
+    assert sum(float(r["share_pct"]) for r in rows) == pytest.approx(100)
+    assert all(r["split_variance"] != "" for r in rows)
+    assert {r["run"] for r in tables.rows(dest / "taxon_profiles.tsv")} == {
+        "A",
+        "Along",
+        "Blong",
+        "C",
+        "D",
+    }
+
+
+def test_confounded_survivors_have_no_setting_winner():
+    configs = [{"cut": ("a", i), "pool": ("a", i)} for i in (0, 1)]
+    rows = list(workflows.partition(np.eye(2), {"A": [0, 1]}, configs))
+    assert rows[-1]["source"] == "Unresolved"
+    assert rows[-1]["share_pct"] == 100
 
 
 def test_native_plan_checks_pair_geometry_without_running_tools(tmp_path, monkeypatch):

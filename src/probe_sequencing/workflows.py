@@ -856,8 +856,10 @@ def genus_comparison(
 
 
 def partition(gram, groups, configs):
-    """Exact finite-grid decomposition, uniform workflows then uniform settings."""
+    """Equal workflow weights, then equal weights over each surviving grid."""
     import numpy as np
+
+    from . import spread
 
     n = len(gram)
     centers = []
@@ -888,6 +890,22 @@ def partition(gram, groups, configs):
     yield row("All", "Within workflows", total - between, total)
     for (w, amount), p in zip(within, centers):
         idx = groups[w]
+        grid = [configs[i] for i in idx]
+        if math.prod(len({c[k] for c in grid}) for k in grid[0]) != len(grid):
+            # Missing cells correlate setting contrasts. Reuse the joint split
+            # without attributing shared variation twice or imputing failures.
+            basis = spread.joint_basis(grid)
+            if basis is None:
+                yield row(w, "Unresolved", amount, amount)
+                continue
+            energy = spread.joint_energy(gram[np.ix_(idx, idx)], basis)
+            effects = Counter()
+            for (setting, _), value in zip(basis[2][:-1], energy[:-1]):
+                effects[setting] += float(value)
+            for setting, value in effects.items():
+                yield row(w, setting, value, amount)
+            yield row(w, "Residual", max(0.0, amount - sum(effects.values())), amount)
+            continue
         assigned = 0.0
         for setting in configs[idx[0]]:
             levels = {configs[i][setting] for i in idx}
@@ -993,7 +1011,7 @@ def summarize_grid(
             r
             for r in data
             if r["workflow"] == w
-            and r["source"] != "Interactions"
+            and r["source"] not in {"Interactions", "Residual", "Unresolved"}
             and r["variance"] > 0
         ]
         return max(ranks, key=lambda r: r["variance"])["source"] if ranks else ""
@@ -1095,16 +1113,13 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                     empty=sum(statuses[ids[i]] == "empty" for i in idx),
                 )
             )
-        incomplete = {
-            w
-            for w, idx in groups.items()
-            if any(statuses[ids[i]] != "finished" for i in idx)
-        }
-        if incomplete:
+        keep = [i for i, run in enumerate(ids) if statuses[run] == "finished"]
+        if len(keep) != len(ids):
             warnings.append(
-                f"{d} · Incomplete main grids excluded from shares: {', '.join(sorted(incomplete))}. Completed runs and affected samples remain in run_status.tsv."
+                f"{d} · {len(rows) - len(keep)} failed or empty main runs excluded. "
+                f"Shares describe the {len(keep)} surviving configurations only. "
+                "Failures may bias comparisons. See run_status.tsv."
             )
-            keep = [i for i, r in enumerate(rows) if r["workflow"] not in incomplete]
             if not keep:
                 continue
             ids = [ids[i] for i in keep]
