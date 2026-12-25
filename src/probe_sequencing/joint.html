@@ -244,8 +244,8 @@ function workflowView(d,pick,reset){
  const stable=pick("stable");
  if(report.settings.case){
    const finished=main.filter(r=>r.status==="finished").length;
-   const coverage=finished+" finished runs · "+main.filter(r=>r.status==="failed").length+" failed · "+main.filter(r=>r.status==="empty").length+" empty";
-   $("evidence").textContent+=" "+(finished<2?"At least two finished main runs are needed to assess stability.":stable.length+" features retained direction and significance across all finished main runs.")+" "+coverage+".";
+   const coverage=finished+(finished===1?" finished run":" finished runs")+" · "+main.filter(r=>r.status==="failed").length+" failed · "+main.filter(r=>r.status==="empty").length+" empty";
+   $("evidence").textContent+=" "+(finished<2?"At least two finished main runs are needed to assess stability.":stable.length+(stable.length===1?" feature":" features")+" retained direction and significance across all finished main runs.")+" "+coverage+".";
    panel("Which findings survived every finished main run?","Consistent direction and BH-adjusted p below 0.05 in all "+finished+" finished runs.","conclusions",stable.map(findingSummary),true);
    panel("What happened to other findings?","Nondetection means no assigned counts in a finished run. Unavailable means a detected feature lacked a usable test.","conclusions",pick("conclusions").filter(r=>r.conclusion!=="Direction and BH significance retained").map(findingSummary));
    panel("ALDEx3 tests","Skipped tests remain unavailable.","conclusion_runs",pick("conclusion_runs"))
