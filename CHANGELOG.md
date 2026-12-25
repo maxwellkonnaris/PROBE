@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.0.dev3 (unreleased)
+
+* Report the affected taxa’s share of assigned reads and detection across finished main pipelines.
+* Reuse R sessions for random splits, parallelize pipelines with `--threads` and estimate runtime.
+* Keep constant outcomes out of checks and single-setting workflows out of summary headlines.
+
 ## 0.2.0.dev2 (unreleased)
 
 * Compare processing with differences among samples and explain study design in each report.

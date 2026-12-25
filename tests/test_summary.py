@@ -216,3 +216,23 @@ def test_single_setting_cannot_win_headline(tmp_path):
     assert any(
         r["top_setting"] == "cut" for r in tables.rows(dest / "dataset_summary.tsv")
     )
+
+
+def test_no_variation_does_not_prompt_review(tmp_path):
+    first = make(tmp_path, "base")
+    src = tmp_path / "constant"
+    src.mkdir()
+    tables.write_rows(src / "design.tsv", list(tables.rows(first / "design.tsv")))
+    rows = list(tables.rows(first / "counts.tsv"))
+    for r in rows:
+        r["count"] = 10
+    tables.write_rows(src / "counts.tsv", rows)
+    run = tmp_path / "run"
+    sensitivity.sensitivity(run, src)
+    dest = tmp_path / "summary"
+    summary.summarize([run], dest)
+    assert not (dest / "checks.tsv").exists()
+    assert "Review flags" not in (dest / "report.html").read_text()
+    assert {r["top_setting"] for r in tables.rows(dest / "dataset_summary.tsv")} == {
+        "no variation"
+    }

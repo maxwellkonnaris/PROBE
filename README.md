@@ -4,20 +4,20 @@
 
 **Would your finding survive a different preprocessing choice?** PROBE compares workflows on the same sequencing samples. It shows which settings change counts, where detected features disappear and whether the direction and significance of ALDEx3 findings persist.
 
-**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Development version 0.2.0.dev2
+**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Development version 0.2.0.dev3
 
-[Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/feature/study-comparisons.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
+[Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
 
 ## Try it with no study files
 
 In a fresh Python environment, run
 
 ~~~sh
-python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/feature/study-comparisons.zip
+python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip
 probe workbench
 ~~~
 
-If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. Use a separate environment for this branch. The [stable release](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.1.1) remains available for Biowzrd. The unrelated `probe` project on PyPI is a different application.
+If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. Use a separate environment for the development version. The [stable release](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.1.1) remains available for Biowzrd. The unrelated `probe` project on PyPI is a different application.
 
 Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. Try switching from relative abundance to feature counts, selecting workflow A, and searching for Maple. These are simulated counts for learning the interface.
 
@@ -33,9 +33,9 @@ Open **tour/report.html**. The full TSV tables and checksums are beside it. Alwa
 
 ## What can I learn without groups?
 
-With at least two samples and two finished main pipelines, the report counts how many taxa vary as much from processing as they do across samples. Select a taxon to see whether processing shifts every sample together or changes the samples differently. The complete values are in `taxon_sources.tsv`.
+With at least two samples and two finished main pipelines, the report counts how many taxa vary as much from processing as they do across samples. It shows the share of reads those taxa represent and how many were missed by at least one pipeline. Select a taxon to see whether processing shifts every sample together or changes the samples differently. The complete values are in `taxon_sources.tsv`.
 
-To check random group labels on saved counts, use `probe sensitivity --inputs tour --null-splits 100 -o check`. This optional check requires R and ALDEx3. The tour has only ten distinct splits, so it schedules 80 tests. For grouped studies also supply `--null-group NAME`. Test the actual contrast during analysis with `--case NAME --control NAME`.
+To check random group labels on saved counts, use `probe sensitivity --inputs tour --null-splits 100 -o check`. This optional check requires R and ALDEx3. The tour has only ten distinct splits, so it schedules 80 tests. The terminal estimates runtime after the first few fits. Use `--threads 2` to run two pipelines concurrently. For grouped studies also supply `--null-group NAME`. Test the actual contrast during analysis with `--case NAME --control NAME`.
 
 Compare finished workflow reports with `probe summarize out1 out2 out3 -o summary`. Open `summary/report.html` to see which settings led across studies and how far the shares ranged. See [study comparisons](docs/sensitivity.md#compare-processing-with-differences-between-samples) for weighting, limits and optional mock scores.
 
@@ -47,7 +47,7 @@ Compare finished workflow reports with `probe summarize out1 out2 out3 -o summar
 | Results from multiple pipelines | [Import a design and counts](docs/sensitivity.md#inspecting-or-importing-results) with `probe sensitivity --inputs runs -o review` |
 | Demultiplexed amplicon FASTQs | Review a plan first, then run the selected workflows below |
 | A processing question outside amplicons | Use `probe design --assay bulk -o guide` for a planning guide. External pipelines must supply the actual results. |
-| A public study accession | Use [Biowzrd](https://github.com/maxwellkonnaris/biowzrd/tree/feature/biowzrd-suite) to discover, download and inspect data before comparison |
+| A public study accession | Use [Biowzrd](https://github.com/maxwellkonnaris/biowzrd/tree/main) to discover, download and inspect data before comparison |
 
 ### Compare complete 16S workflows
 
