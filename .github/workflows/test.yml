@@ -77,10 +77,11 @@ jobs:
             tar -xzf "$file" -C tools
           fi
           python -c 'import os, pathlib; root = pathlib.Path("tools").resolve(); print(next(p for p in root.rglob("vsearch.exe" if os.name == "nt" else "bin/vsearch") if p.is_file()).parent)' >> "$GITHUB_PATH"
-      - name: Test the installed wheel with VSEARCH
+      - name: Test the installed wheel with VSEARCH and Cutadapt
         run: |
           vsearch --version
-          python -m pip install pytest dist/*.whl
+          python -m pip install pytest cutadapt==5.2 dist/*.whl
+          cutadapt --version
           python -m pytest -q -o pythonpath=. tests
           probe demo -o tour
           probe verify tour

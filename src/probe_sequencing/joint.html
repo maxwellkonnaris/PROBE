@@ -112,8 +112,9 @@ function taxonPage(d,pick){
    }
    const cells=pick("cells").filter(r=>r.feature===f);
    if(cells.length){
-     box.append(el("p","Positive counts use the same geometric reference within each sample. A dash marks insufficient evidence. A feature absent throughout a pipeline is counted separately from sample zeros."));
-     show("How much did this feature change by sample?",["Sample","Detected / runs","Sample zeros","Absent from run","Detection agreement","Reference size","Log₂ SD","Split SD","SD ratio"],cells.slice(0,100).map(r=>[r.sample,r.detected+" / "+r.finished,r.observed_zero,r.not_represented,r.pair_agreement===""?"—":pct(100*r.pair_agreement),r.reference_size,r.log2_sd,r.split_sd,r.sd_ratio]));
+     box.append(el("p","Ranges include zeros across finished main runs. Relative abundance uses assigned counts. Both SDs use the same reference within a sample. The ratio requires both halves for every run with a measurable log ratio and a nonzero split SD."));
+     const percent=v=>v===""?"—":decimal(100*v)+"%";
+     show("How much did this feature change by sample?",["Sample","Count range","Relative abundance range","Detected / runs","Sample zeros","Absent from run","Detection agreement","Reference size","Log₂ SD","Usable splits","Split SD","SD ratio"],cells.slice(0,100).map(r=>[r.sample,r.count_min.toLocaleString("en-US")+" – "+r.count_max.toLocaleString("en-US"),percent(r.relative_min)+" – "+percent(r.relative_max),r.detected+" / "+r.finished,r.observed_zero,r.not_represented,r.pair_agreement===""?"—":pct(100*r.pair_agreement),r.reference_size,r.log2_sd,r.usable_splits,r.split_sd,r.sd_ratio]));
    }
    if(report.settings.workflows)box.append(el("small","Limited preview. See cell_variability.tsv for all samples and cell_components.tsv for workflow and setting contributions when estimable."));
    const valid=runs.filter(r=>r[4]!==""&&r[5]!=="").sort((a,b)=>a[4]-b[4]);
@@ -259,9 +260,14 @@ function workflowView(d,pick,reset){
  $("checks").textContent=report.summary.warnings.length?"Review warnings and runs":"Options, runs and methods";
  taxonPage(d,pick);
  const hits=new Map(pick("finding_counts").map(r=>[r.run,r.hits]));
- const view=runs.filter(r=>w==="All"||r.workflow===w);
+ if(!main.length){
+   $("lead").textContent="Validation only. No primary workflow was selected.";
+   $("evidence").textContent="Review native counts and read retention in Details.";
+   $("action").textContent="";
+ }
+ const view=runs.filter(r=>w==="All"||r.workflow===w||r.workflow==="Deblur");
  const levels=(p.workflow_levels||[]).filter(r=>w==="All"||r.workflow===w);
- const declared=levels.map(r=>({...r,usage:r.tier==="stress"?"Stress only":levels.filter(x=>x.workflow===r.workflow&&x.setting===r.setting&&x.tier==="main").length>1?"Varied":"Fixed"}));
+ const declared=levels.map(r=>({...r,usage:r.tier==="validation"?"Validation only":r.tier==="stress"?"Stress only":levels.filter(x=>x.workflow===r.workflow&&x.setting===r.setting&&x.tier==="main").length>1?"Varied":"Fixed"}));
  const stable=pick("stable");
  if(report.settings.case){
    const finished=main.filter(r=>r.status==="finished").length;

@@ -126,7 +126,7 @@ def register(cmd):
     c.add_argument(
         "--deblur",
         action="store_true",
-        help="Include QIIME 2 Deblur on quality-filtered forward reads.",
+        help="Run QIIME 2 Deblur for validation only. Excluded from main estimates and findings.",
     )
     c.add_argument(
         "--baseline-only",

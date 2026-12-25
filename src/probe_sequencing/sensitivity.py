@@ -798,6 +798,12 @@ def sensitivity(
         if not precomputed and not (vsearch or dada2 or swarm or mothur or deblur):
             vsearch = dada2 = True
         joint = True
+        if deblur and not (vsearch or dada2 or swarm or mothur):
+            no_workflow_splits = True
+            if case:
+                raise ValueError(
+                    "Deblur is validation only. Select a primary workflow for ALDEx3."
+                )
         opts.update(
             workflows=True,
             joint=True,
@@ -906,6 +912,10 @@ def sensitivity(
                     raise ValueError(
                         "Workflow imports require workflow and reason for each run"
                     )
+                if any(wf.is_deblur(r) and r["role"] != "stress" for r in design):
+                    raise ValueError(
+                        "Deblur is validation only. Use role stress for its full runs and omit its split controls."
+                    )
                 shutil.copyfile(folder / "counts.tsv", root / "native_counts.tsv")
             truth = {}
         elif workflows:
@@ -970,6 +980,8 @@ def sensitivity(
         depth_only = set()
         for d in sorted(align):
             subset = [r for r in design if r["dataset"] == d]
+            if workflows and not any(r["role"] == "choice" for r in subset):
+                continue
             region = amplicons.align_features(subset, matrices, mappings)
             if region and region["features"]:
                 regions[d] = region

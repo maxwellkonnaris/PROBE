@@ -292,6 +292,8 @@ def plan(folder, options, inventory, libs=None):
                     f"Check workflow, setting, source and reason for {w} / {k}"
                 )
             tier = r.get("tier", "main")
+            if w == "Deblur" and tier == "validation":
+                tier = "main"
             if tier not in ("main", "stress"):
                 raise ValueError("Use main or stress for tier")
             value = validate(k, r["value"], paired and w == "DADA2", tier == "stress")
@@ -380,10 +382,10 @@ def plan(folder, options, inventory, libs=None):
                         value=v,
                         reason=why,
                         source=src,
-                        tier="main",
+                        tier="validation" if w == "Deblur" else "main",
                     )
                 )
-        if (
+        if w != "Deblur" and (
             sum(r["role"] == "choice" for r in runs)
             + math.prod(map(len, menu.values()))
             > options["max_pipelines"]
@@ -393,7 +395,8 @@ def plan(folder, options, inventory, libs=None):
             )
         baseline = {k: v[0] for k, v in menu.items()}
         plans = [
-            (dict(zip(menu, values)), "choice") for values in product(*menu.values())
+            (dict(zip(menu, values)), "stress" if w == "Deblur" else "choice")
+            for values in product(*menu.values())
         ]
         for name, k, (v, why, src) in stress:
             if name == w and not options.get("baseline_only"):
@@ -446,8 +449,10 @@ def plan(folder, options, inventory, libs=None):
                     setting=run,
                     workflow=w,
                     role=role,
-                    baseline=config == baseline,
-                    reason="See workflow_levels.tsv",
+                    baseline=config == baseline and role == "choice",
+                    reason="Deblur validation only"
+                    if w == "Deblur"
+                    else "See workflow_levels.tsv",
                     configuration=json.dumps(
                         {k: [w, v] for k, v in config.items()}, sort_keys=True
                     ),
@@ -516,13 +521,57 @@ def dada(libs, config, opts, tmp, assign):
     for lib in libs:
         batches.setdefault(lib["batch"], []).append(lib)
     counts, stages = {}, {}
+    combine = len(batches) > 1 and config.get("chimera", "none") != "none"
+    batch_config = dict(config, chimera="none") if combine else config
+    outputs = []
     for i, subset in enumerate(batches.values()):
         work = tmp / str(i)
         work.mkdir()
-        c, s = dada_batch(subset, config, opts, work, assign)
+        c, s = dada_batch(subset, batch_config, opts, work, assign)
         counts.update(c)
         stages.update(s)
+        outputs.append(work / "out")
+    if combine:
+        code = """
+        args <- commandArgs(TRUE)
+        tables <- lapply(args[-(1:2)], readRDS)
+        study <- do.call(dada2::mergeSequenceTables, tables)
+        clean <- dada2::removeBimeraDenovo(study, method=args[1], multithread=as.integer(args[2]))
+        if (!ncol(clean)) stop("No retained variants after study-wide chimera removal")
+        write.table(data.frame(feature=colnames(clean), t(clean), check.names=FALSE),
+                    "retained.tsv", sep="\\t", quote=FALSE, row.names=FALSE)
+        """
+        invoke(
+            [
+                "Rscript",
+                "--vanilla",
+                "-e",
+                code,
+                config["chimera"],
+                opts["threads"],
+                *(dest / "study_dada2_counts.rds" for dest in outputs),
+            ],
+            tmp,
+        )
+        counts = dada_counts(libs, tmp / "retained.tsv")
+        for sample, row in counts.items():
+            stages[sample]["retained"] = sum(row.values())
+    if assign:
+        for dest in outputs:
+            for r in tables.rows(dest / "assignments.tsv"):
+                if r["target"] in counts[r["sample"]]:
+                    assign(r["sample"], int(r["fragment"]), r["target"])
     return counts, stages
+
+
+def dada_counts(libs, path):
+    counts = {r["Accession"]: Counter() for r in libs}
+    for row in tables.rows(path):
+        for sample, c in counts.items():
+            n = int(row[sample])
+            if n:
+                c[row["feature"]] = n
+    return counts
 
 
 def dada_batch(libs, config, opts, tmp, assign):
@@ -574,15 +623,7 @@ def dada_batch(libs, config, opts, tmp, assign):
             ],
             tmp,
         )
-    if assign:
-        for r in tables.rows(dest / "assignments.tsv"):
-            assign(r["sample"], int(r["fragment"]), r["target"])
-    counts = {r["Accession"]: Counter() for r in libs}
-    for row in tables.rows(dest / "counts.tsv"):
-        for sample, c in counts.items():
-            n = int(row[sample])
-            if n:
-                c[row["feature"]] = n
+    counts = dada_counts(libs, dest / "counts.tsv")
     stages = {}
     for r in tables.rows(dest / "tracking.tsv"):
         stages[r["sample"]] = {
@@ -1182,6 +1223,12 @@ def summarize_grid(
                 )
 
 
+def is_deblur(row):
+    import re
+
+    return bool(re.search(r"\bdeblur\b", row["workflow"].replace("_", " "), re.I))
+
+
 def joint_label(level):
     return " · ".join(level)
 
@@ -1206,7 +1253,14 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
             labels[r["dataset"], r["sample"]] = r["group"]
     for d in sorted({r["dataset"] for r in design}):
         rows = [r for r in design if r["dataset"] == d and r["role"] == "choice"]
+        validation = [r for r in design if r["dataset"] == d and is_deblur(r)]
+        if validation:
+            warnings.append(
+                f"{d} · Deblur is for validation only. Its counts stay in the export and are excluded from all main comparisons."
+            )
         if not rows:
+            if validation:
+                continue
             raise ValueError("Each dataset needs primary workflows")
         early = [
             r["sample"] for r in sections.get("sampling", []) if r.get("early_decline")
@@ -1377,8 +1431,10 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 if r["dataset"] == d
             }
             diagnostics.matching(d, ids, full, out, sequences)
-            diagnostics.cells(
-                d, ids, groups, configs, full, names, controls, unsupported, out
+            warnings.extend(
+                diagnostics.cells(
+                    d, ids, groups, configs, full, names, controls, unsupported, out
+                )
             )
             if opts["case"]:
                 diagnostics.findings(d, ids, sections, out)

@@ -2,6 +2,7 @@
 
 import csv
 import gzip
+import math
 import re
 import shutil
 import subprocess
@@ -13,7 +14,7 @@ from . import reads, tables
 from .workflows import invoke
 
 SOURCES = {
-    "Swarm": "https://github.com/torognes/swarm",
+    "Swarm": "https://github.com/frederic-mahe/swarm/wiki/Fred%27s-metabarcoding-pipeline",
     "mothur": "https://mothur.org/wiki/miseq_sop/",
     "Deblur": "https://amplicon-docs.qiime2.org/en/latest/references/plugins/deblur/",
 }
@@ -24,7 +25,7 @@ def configure(opts, paired, typical, folder, enabled, stress, lengths):
         enabled["Swarm"] = {
             "fastidious": (
                 ["on", "off"],
-                "Local distance 1 with or without fastidious grafting.",
+                "Distance 1 with or without grafting. Keep seeds with minimum expected error per base ≤0.0002 and clusters with ≥3 reads or ≥2 samples.",
             )
         }
     if opts.get("mothur"):
@@ -98,8 +99,12 @@ def fasta(path):
     return seqs
 
 
+ERROR_PROB = tuple(10 ** ((33 - code) / 10) for code in range(127))
+
+
 def swarm(libs, cfg, opts, tmp, assign):
     pooled = Counter()
+    best_error = {}
     samples = {}
     stages = {}
     for i, lib in enumerate(libs):
@@ -129,11 +134,14 @@ def swarm(libs, cfg, opts, tmp, assign):
         samples[name] = path
         if not stages[name].get("merged", 1):
             continue
-        pooled.update(
-            seq.decode().upper()
-            for _, seq, _ in reads.records(path)
-            if not set(seq.upper()) - set(b"ACGT")
-        )
+        for _, seq, quality in reads.records(path):
+            seq = seq.upper()
+            if set(seq) - set(b"ACGT"):
+                continue
+            key = seq.decode()
+            pooled[key] += 1
+            error = math.fsum(ERROR_PROB[q] for q in quality) / len(seq)
+            best_error[key] = min(best_error.get(key, 1.0), error)
     counts = {s: Counter() for s in samples}
     if not pooled:
         return counts, stages
@@ -182,7 +190,26 @@ def swarm(libs, cfg, opts, tmp, assign):
             target = mapping.get(seq.decode().upper())
             if target:
                 counts[name][target] += 1
-                if assign:
+
+    totals, spread = Counter(), Counter()
+    for row in counts.values():
+        totals.update(row)
+        spread.update(row.keys())
+    for name, row in counts.items():
+        stage = stages[name]
+        stage["nonchimeric"] = sum(row.values())
+        for target in list(row):
+            if best_error[target] > 0.0002:
+                del row[target]
+        stage["seed_quality"] = sum(row.values())
+        for target in list(row):
+            if totals[target] < 3 and spread[target] < 2:
+                del row[target]
+        stage["cluster_support"] = sum(row.values())
+        if assign and row:
+            for label, seq, _ in reads.records(samples[name]):
+                target = mapping.get(seq.decode().upper())
+                if target in row:
                     assign(name, int(label), target)
     return counts, stages
 

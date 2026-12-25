@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.0.dev1 (unreleased)
+
+* Use a shared reference across full and split runs, warn on small references and show count and relative-abundance ranges.
+* Filter Swarm clusters by seed quality and support. Remove DADA2 chimeras once after merging sequencing runs.
+* Keep Deblur in validation outputs only and exercise Cutadapt on every CI test platform.
+
 ## 0.2.0.dev0 (unreleased)
 
 * Review baselines independently, trim primers with Cutadapt, separate DADA2 batches and keep stress settings outside the primary grid.

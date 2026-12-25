@@ -4,7 +4,7 @@
 
 **Would your finding survive a different preprocessing choice?** PROBE compares workflows on the same sequencing samples. It shows which settings change counts, where detected features disappear and whether the direction and significance of ALDEx3 findings persist.
 
-**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Development version 0.2.0.dev0
+**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Development version 0.2.0.dev1
 
 [Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/feature/validated-workflows.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
 
@@ -52,7 +52,7 @@ probe verify comparison
 
 Replace 260 with your longest plausible primer-free insert in bases. Omit it for single-end reads. Planning reads all input qualities and checks mate pairing. Open **plan/report.html** and review the options and run count before executing. Each primary configuration adds two complementary split controls unless disabled. Run the baselines first. Check retention and any known mock against the [validation record](docs/validation.md) before committing to the full grid. Stress tests stay separate.
 
-The full run uses local **R with DADA2** and **VSEARCH**. Select `--dada2` or `--vsearch` to use just one installation. VSEARCH provides UNOISE and de novo OTU clustering. Add `--swarm`, `--mothur` or `--deblur` explicitly. Deblur is experimental and has only fixture coverage. [Input conventions and tool dependencies](docs/sensitivity.md#what-runs) include primer trimming and separate sequencing runs. No reference or executable is downloaded automatically. Supply a native genus map or DADA2 training FASTA to compare sequence and genus views. Replay verifies and reuses the saved classifications.
+The full run uses local **R with DADA2** and **VSEARCH**. Select `--dada2` or `--vsearch` to use just one installation. VSEARCH provides UNOISE and de novo OTU clustering. Add `--swarm`, `--mothur` or `--deblur` explicitly. Deblur is validation-only. Its counts are saved separately from main estimates and findings pending a real-data check. [Input conventions and tool dependencies](docs/sensitivity.md#what-runs) include primer trimming and separate sequencing runs. No reference or executable is downloaded automatically. Supply a native genus map or DADA2 training FASTA to compare sequence and genus views. Replay verifies and reuses the saved classifications.
 
 ### Follow a finding
 
