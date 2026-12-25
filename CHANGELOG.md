@@ -1,5 +1,13 @@
 # Changes
 
+## 0.2.0.dev0 (unreleased)
+
+* Review baselines independently, trim primers with Cutadapt, separate DADA2 batches and keep stress settings outside the primary grid.
+* Separate VSEARCH discovery from recruitment. Use exhaustive search for UNOISE and OTU tables.
+* Add optional Swarm, mothur and experimental QIIME 2 Deblur adapters.
+* Report sample-level detection, positive log-ratio spread, variance contributions, split references, mock matches, feature overlap, count hashes and ALDEx3 effect ranges.
+* Existing run locks require the original source and environment. See [validation and open checks](docs/validation.md).
+
 ## 0.1.1
 
 * Assess findings across finished main runs. Report failed and empty runs separately, distinguish nondetection from unavailable tests, and require at least two finished runs to assess stability.

@@ -4,20 +4,20 @@
 
 **Would your finding survive a different preprocessing choice?** PROBE compares workflows on the same sequencing samples. It shows which settings change counts, where detected features disappear and whether the direction and significance of ALDEx3 findings persist.
 
-**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Version 0.1.1
+**Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Development version 0.2.0.dev0
 
-[Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.1.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
+[Download source](https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/feature/validated-workflows.zip) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
 
 ## Try it with no study files
 
 In a fresh Python environment, run
 
 ~~~sh
-python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.1.zip
+python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/feature/validated-workflows.zip
 probe workbench
 ~~~
 
-If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. Install this release from GitHub or its wheel. The unrelated `probe` project on PyPI is a different application.
+If you downloaded the source, run `python -m pip install .` from the extracted folder instead. The install includes NumPy. The distribution is **`probe-sequencing`**. Use `probe` at the command line or `python -m probe_sequencing` from Python. Use a separate environment for this branch. The [stable release](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.1.1) remains available for Biowzrd. The unrelated `probe` project on PyPI is a different application.
 
 Click **Run example → Open report**. The offline example compares six synthetic samples, eight processing configurations and sixteen split controls. It needs no external sequencing tools. Try switching from feature counts to relative abundance, selecting workflow A, and searching for Maple. These are simulated counts for learning the interface.
 
@@ -37,7 +37,7 @@ Open **tour/report.html**. The full TSV tables and checksums are beside it. Alwa
 | --- | --- |
 | Two or more count matrices | [Compare matched samples](docs/benchmark.md) with `probe benchmark --matrices a.tsv b.tsv -o comparison` |
 | Results from multiple pipelines | [Import a design and counts](docs/sensitivity.md#inspecting-or-importing-results) with `probe sensitivity --inputs runs -o review` |
-| Primer-free amplicon FASTQs | Review a plan first, then run the selected workflows below |
+| Demultiplexed amplicon FASTQs | Review a plan first, then run the selected workflows below |
 | A processing question outside amplicons | Use `probe design --assay bulk -o guide` for a planning guide. External pipelines must supply the actual results. |
 | A public study accession | Use [Biowzrd](https://github.com/maxwellkonnaris/biowzrd/tree/feature/biowzrd-suite) to discover, download and inspect data before comparison |
 
@@ -45,13 +45,14 @@ Open **tour/report.html**. The full TSV tables and checksums are beside it. Alwa
 
 ~~~sh
 probe sensitivity --workflows --inputs reads --amplicon-length 260 --plan-only -o plan
+probe sensitivity --workflows --inputs reads --amplicon-length 260 --baseline-only -o baselines
 probe sensitivity --workflows --inputs reads --amplicon-length 260 -o comparison
 probe verify comparison
 ~~~
 
-Replace 260 with your longest plausible primer-free insert in bases. Omit it for single-end reads. Planning reads all input qualities and checks mate pairing. Open **plan/report.html** and review the options and run count before executing. Each primary configuration adds two complementary split controls unless disabled. The no-cut 16S stress test stays separate.
+Replace 260 with your longest plausible primer-free insert in bases. Omit it for single-end reads. Planning reads all input qualities and checks mate pairing. Open **plan/report.html** and review the options and run count before executing. Each primary configuration adds two complementary split controls unless disabled. Run the baselines first. Check retention and any known mock against the [validation record](docs/validation.md) before committing to the full grid. Stress tests stay separate.
 
-The full run uses local **R with DADA2** and **VSEARCH**. Select `--dada2` or `--vsearch` to use just one installation. VSEARCH provides UNOISE and de novo OTU clustering. No reference or executable is downloaded automatically. Supply a native genus map or DADA2 training FASTA to compare sequence and genus views. Replay verifies and reuses the saved classifications.
+The full run uses local **R with DADA2** and **VSEARCH**. Select `--dada2` or `--vsearch` to use just one installation. VSEARCH provides UNOISE and de novo OTU clustering. Add `--swarm`, `--mothur` or `--deblur` explicitly. Deblur is experimental and has only fixture coverage. [Input conventions and tool dependencies](docs/sensitivity.md#what-runs) include primer trimming and separate sequencing runs. No reference or executable is downloaded automatically. Supply a native genus map or DADA2 training FASTA to compare sequence and genus views. Replay verifies and reuses the saved classifications.
 
 ### Follow a finding
 
@@ -64,6 +65,9 @@ Add `groups.tsv` and `--case treated --control baseline` to the analysis for a t
 | Does the leading setting depend on a single option? | `workflow_omissions.tsv` |
 | Which runs failed or lost a sample? | `run_status.tsv` and `workflow_status.tsv` |
 | Where did disappearing features go? | `read_fates.tsv` when trace evidence exists. Counts alone cannot establish destinations. |
+| How much does one taxon move in a particular sample? | Search the feature in the report. Download `cell_variability.tsv` and `cell_components.tsv` for every sample. |
+| Did labels or read retention change? | Inspect `matching_audit.tsv` and `step_reads.tsv` |
+| What effect sizes survived? | Select a tested feature to see the ALDEx3 curve. Read `effect_bounds.tsv` for the range across tested configurations. |
 | Which findings changed? | `taxon_profiles.tsv`, `pipeline_effects.tsv` and `conclusions.tsv` when tests are enabled |
 
 ## Interpretation
@@ -84,4 +88,4 @@ python -m pytest -q
 
 JSON requests use the same typed arguments as the CLI. The browser binds to loopback and accepts relative paths in a dedicated workspace. Don't serve a shared or untrusted directory.
 
-PROBE was extracted from [Biowzrd at d0b0888](https://github.com/maxwellkonnaris/biowzrd/tree/d0b0888765526f46cdfed50b3093a32c648f7485). Both packages can be used independently. With both installed, the Biowzrd workbench also exposes PROBE's comparison tools. Older Biowzrd sensitivity reports remain readable. Use their original build for locked replay.
+PROBE was extracted from [Biowzrd at d0b0888](https://github.com/maxwellkonnaris/biowzrd/tree/d0b0888765526f46cdfed50b3093a32c648f7485). Both packages can be used independently. Biowzrd currently accepts stable PROBE 0.1.x. Run this development version independently. Older Biowzrd sensitivity reports remain readable. Use their original build for locked replay.
