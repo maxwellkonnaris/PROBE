@@ -323,7 +323,8 @@ function workflowView(d,pick,reset){
  $("evidence").textContent=w==="All"&&max&&["counts","composition"].includes(m)?max.workflow_a+" vs "+max.workflow_b+" — "+(m==="composition"?pct(max.composition_moved_pct)+" of mean relative abundance redistributed.":"absolute differences in mean feature counts sum to "+readScale(max.mean_absolute_count_sum)+"."):"";
  $("action").textContent=w==="All"?"For "+subject+", each workflow receives equal weight.":"Shares for "+subject+" use the variation within "+w+".";
  const omissions=pick("workflow_omissions").filter(r=>r.outcome===m&&(w==="All"||r.workflow===w));
- if(omissions.some(r=>r.changed&&!r.leader_fixed))$("action").textContent+=" The leading setting for "+subject+" changes when an option is omitted.";
+ const flips=omissions.filter(r=>r.changed&&!r.leader_fixed);
+ if(flips.length)$("action").textContent+=" The leading setting for "+subject+" changes when an option is omitted.";
  if(excluded.length)$("action").textContent+=" Shares for "+subject+" use finished main runs only — "+excluded.map(r=>r.workflow+" ("+r.finished+"/"+r.planned+" finished)").join(", ")+".";
  $("scope").textContent=main.length+" main runs · "+runs.filter(r=>r.role.startsWith("half")).length+" split controls · "+runs.filter(r=>r.role==="stress").length+" stress run"+(runs.filter(r=>r.role==="stress").length===1?"":"s")+" excluded · "+runs.filter(r=>r.status!=="finished").length+" failed or empty runs"+(grid?" · "+grid.samples+" samples":"");
  $("overview").hidden=!scope.length;

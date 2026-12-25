@@ -97,6 +97,61 @@ def test_no_comparison_for_single_sample(tmp_path):
     assert "With one sample" in (out / "report.json").read_text()
 
 
+def instrument_report(folder):
+    """Install error listeners before the report starts, then exercise every menu."""
+    capture = """
+    <script id="capture">
+    const faults=[];
+    function fault(msg){faults.push(String(msg));document.body.dataset.errors=faults.join(" | ")}
+    addEventListener("error",e=>fault(e.message||e.target.src),true);
+    addEventListener("unhandledrejection",e=>fault(e.reason));
+    </script>"""
+    check = """
+    <script id="exercise">
+    function requirePanel(ok,name){if(!ok)throw Error("Missing "+name)}
+    function changeMenu(id,value){
+      $(id).value=value;
+      $(id).dispatchEvent(new Event("change"));
+      if(faults.length)throw Error(faults[0]);
+    }
+    function options(id){
+      const values=Array.from($(id).options,o=>o.value).filter(Boolean);
+      requirePanel(values.length,id+" choices");
+      return values;
+    }
+    $("details").open=true;
+    for(const d of options("dataset")){
+      changeMenu("dataset",d);
+      for(const m of options("metric"))for(const w of options("workflow")){
+        changeMenu("metric",m);changeMenu("workflow",w);
+        requirePanel($("overview").querySelector("tbody tr"),"shares");
+        requirePanel($("panels").textContent.includes("Which runs completed?"),"run list");
+        requirePanel($("panels").textContent.includes("Distribution of variation"),"variation");
+        requirePanel($("results").querySelector("svg circle"),"effect figure");
+        if(report.summary.studies[d].samples>1){
+          for(const title of ["a   ","b   ","c   "])requirePanel($("figure").textContent.includes(title),title);
+        }
+        if(report.settings.case)requirePanel(!$("findingsPanel").hidden&&$("conclusion").textContent,"findings");
+      }
+      for(const f of options("feature")){
+        changeMenu("feature",f);
+        requirePanel($("profile").querySelector("table"),"sequence profile");
+      }
+    }
+    render(true);changeMenu("feature",options("feature")[0]);
+    document.body.dataset.menus="passed";
+    </script>"""
+    html = (folder / "report.html").read_text(encoding="utf8")
+    path = folder / "instrumented.html"
+    path.write_text(
+        html.replace("<script>", capture + "<script>", 1).replace(
+            "</html>", check + "</html>"
+        ),
+        encoding="utf8",
+    )
+    return path
+
+
 def test_study_views_in_browser(tmp_path, monkeypatch):
     import shutil
     import subprocess
@@ -118,6 +173,7 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
     )
     demo = tmp_path / "demo"
     example.demo(demo)
+    ungrouped = make(tmp_path, "ungrouped")
     a = make(tmp_path, "single", n=1)
     b = make(tmp_path, "groups", grouped=True)
     c = make(tmp_path, "tested", grouped=True, contrast=True)
@@ -143,11 +199,13 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
                 "Pipeline / sample variance",
             ],
         ),
+        (ungrouped, ["No groups supplied", "Findings were not tested"]),
         (a, ["With one sample", "Unavailable"]),
         (b, ["Findings were not tested", "--case NAME"]),
         (c, ["ALDEx3 tested a versus b in 4 of 4", "Effect on findings"]),
         (dest, ["Cut length was the top DADA2", "3 of 3 datasets", "Setting ranges"]),
     ]:
+        path = folder / "report.html" if folder == dest else instrument_report(folder)
         dom = (
             subprocess.run(
                 [
@@ -157,7 +215,8 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
                     "--disable-background-networking",
                     f"--user-data-dir={tmp_path / 'profile'}",
                     "--dump-dom",
-                    (folder / "report.html").as_uri()
+                    "--virtual-time-budget=500",
+                    path.as_uri()
                     + ("#dataset=Synthetic&taxon=Maple" if folder == demo else ""),
                 ],
                 capture_output=True,
@@ -167,6 +226,12 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
             .stdout.decode()
             .split("<script>")[0]
         )
+        if folder != dest:
+            body = dom.split("<body", 1)[1].split(">", 1)[0]
+            assert "data-errors=" not in body and 'data-menus="passed"' in body, (
+                folder.name,
+                body[:300],
+            )
         for phrase in phrases:
             assert phrase in dom, (folder.name, phrase)
 
