@@ -97,7 +97,7 @@ function taxonPage(d,pick){
    if(src.length){
      box.append(el("h3","Processing compared with differences between samples"));
      const wrap=el("div");wrap.className="wrap";box.append(wrap);
-     table(wrap,["Outcome","Mean","Sample variance","Shared shift","Uneven shift","Processing / sample variance","Detected runs"],src.map(r=>[outcomes[r.outcome],r.mean,r.sample_variance,r.shared_shift,r.uneven_shift,r.processing_to_sample_ratio===""?"Zero sample variance":r.processing_to_sample_ratio,r.detected_runs]));
+     table(wrap,["Outcome","Mean","Sample variance","Shared shift","Uneven shift","Processing / sample variance","Detected / main runs"],src.map(r=>[outcomes[r.outcome],r.mean,r.sample_variance,r.shared_shift,r.uneven_shift,r.processing_to_sample_ratio===""?"Zero sample variance":r.processing_to_sample_ratio,r.detected_runs+" / "+r.main_runs]));
      box.append(el("small","Relative abundances are fractions. Processing variance is the sum of the shared and uneven shifts. These are descriptive comparisons across finished runs."));
    }
    if(!runs){
@@ -328,7 +328,7 @@ function render(reset){
    table($("randomTable"),["Pipeline","Splits","Any finding","Percent","Mean findings","Failed"],randomRows.map(r=>[r.run,r.splits,r.splits_with_a_finding,r.percent===""?"Unavailable":r.percent.toFixed(1)+"%",r.mean_false_findings===""?"Unavailable":r.mean_false_findings.toFixed(2),r.failed_tests]));
  }
  $("study").textContent=report.summary.studies?.[d]?.text||"No finished main runs for this dataset.";
- $("sourceNote").textContent=report.summary.taxon_headlines?.[d]?"Sampled counts also vary with sampling depth. See taxon_sources.tsv for all taxa. Ratios are undefined when sample variance is zero.":"";
+ $("sourceNote").textContent=report.summary.taxon_headlines?.[d]?"Read share sums weighted mean relative abundances across finished main pipelines. Sampled counts also vary with sampling depth. See taxon_sources.tsv for all taxa. Ratios are undefined when sample variance is zero.":"";
  $("sources").textContent=report.summary.taxon_headlines?.[d]||"";
  if(report.settings.workflows){$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
  const grid=pick("grid")[0],summary=pick("joint_summary");

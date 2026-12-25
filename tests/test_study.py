@@ -119,3 +119,33 @@ def test_grouped_mock_scores_by_matched_setting(tmp_path):
     assert means == pytest.approx(
         {("cut", "1"): 0, ("cut", "2"): 0.2, ("pool", "1"): 0, ("pool", "2"): 0.1}
     )
+
+
+def test_rare_taxon_counts_once_and_contributes_its_weighted_read_share():
+    design = [dict(dataset="D", workflow="A", run=i, role="choice") for i in range(11)]
+    status = [dict(run=i, status="finished" if i < 10 else "failed") for i in range(11)]
+    # Only the rare feature moves more across pipelines than across samples.
+    matrices = {
+        i: {
+            "final": {
+                s: {
+                    "rare": int(i == 0),
+                    "x": 2000 + s * 1000 - int(i == 0),
+                    "y": 8000 - s * 1000,
+                }
+                for s in (0, 1)
+            }
+        }
+        for i in range(10)
+    }
+    rows = list(study.sources(design, status, matrices, {}, set()))
+    rare = next(
+        r for r in rows if r["feature"] == "rare" and r["outcome"] == "composition"
+    )
+    assert rare["detected_runs"] == 1 and rare["main_runs"] == 10
+    assert rare["mean"] == pytest.approx(0.00001)
+    text = study.headlines(rows)["D"]
+    assert "1 of 3 taxa, holding 0.001% of reads" in text
+    assert (
+        "0 of these were found by every pipeline. 1 was missed by at least one." in text
+    )

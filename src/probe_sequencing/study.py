@@ -1,7 +1,7 @@
 """Descriptive comparisons across the observed samples and finished main runs."""
 
 from collections import Counter, defaultdict
-from math import isclose
+from math import fsum, isclose
 
 import numpy as np
 
@@ -88,6 +88,7 @@ def sources(design, status, matrices, blocks, depth_only):
                     feature=f,
                     **components(values, sw, pw),
                     detected_runs=detected,
+                    main_runs=len(full),
                 )
 
 
@@ -98,17 +99,27 @@ def headlines(rows):
             by[row["dataset"]].append(row)
     result = {}
     for d, items in by.items():
-        n = 0
+        counted = []
         for r in items:
             processing = r["shared_shift"] + r["uneven_shift"]
             sample = r["sample_variance"]
             if processing > 0 and (
                 processing >= sample or isclose(processing, sample, rel_tol=1e-12)
             ):
-                n += 1
+                counted.append(r)
+        every = sum(r["detected_runs"] == r["main_runs"] for r in counted)
+        missed = len(counted) - every
+        percent = 100 * fsum(r["mean"] for r in counted)
+        share = (
+            f"{percent:.2g}"
+            if 0 < percent < 0.1
+            else f"{percent:.1f}".removesuffix(".0")
+        )
         result[d] = (
-            f"For {n} of {len(items)} taxa, processing changes relative abundance "
-            "at least as much as samples differ from each other."
+            f"For {len(counted)} of {len(items)} taxa, holding {share}% of reads, "
+            "processing changes relative abundance at least as much as samples differ from each other. "
+            f"{every} of these {'was' if every == 1 else 'were'} found by every pipeline. "
+            f"{missed} {'was' if missed == 1 else 'were'} missed by at least one."
         )
     return result
 

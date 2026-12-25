@@ -81,7 +81,7 @@ def summarize(directories, output):
         groups[level, w].append((studies[identity], options, shares, failed))
     if not groups:
         raise ValueError("No primary workflows found in these reports.")
-    details, ranges, issues = [], [], []
+    details, ranges, issues, candidates = [], [], [], []
     for (level, w), runs in sorted(groups.items()):
         outcomes = {r["outcome"] for _, _, rows, _ in runs for r in rows}
         lists = {
@@ -94,8 +94,12 @@ def summarize(directories, output):
             by_setting = defaultdict(list)
             wins = Counter()
             records = []
+            competitive = True
             for d, options, rows, failed in runs:
                 rows = [r for r in rows if r["outcome"] == outcome]
+                if rows and all(float(r["total"]) == 0 for r in rows):
+                    records.append((d, {}, "no variation", []))
+                    continue
                 flags = []
                 if len(lists) > 1:
                     flags.append("different settings lists")
@@ -108,6 +112,8 @@ def summarize(directories, output):
                     for r in rows
                     if r["source"] not in REMAINDERS and r["share_pct"] != ""
                 }
+                if len(values) == 1:
+                    competitive = False
                 high = max(values.values(), default=0)
                 leaders = sorted(
                     k
@@ -149,6 +155,8 @@ def summarize(directories, output):
                         highest_pct=max(vals),
                     )
                 )
+                if competitive and wins[k]:
+                    candidates.append(ranges[-1])
             for d, values, top, flags in records:
                 for k in sorted(by_setting) or ["Unavailable"]:
                     vals = by_setting.get(k, [])
@@ -168,8 +176,7 @@ def summarize(directories, output):
                             flags=", ".join(flags) or "None",
                         )
                     )
-    candidates = [r for r in ranges if r["top_in"]]
-    title = "No unique leading setting across the supplied reports."
+    title = "No unique leader among workflows comparing at least two varied settings."
     if candidates:
         r = max(
             candidates,
@@ -193,7 +200,7 @@ def summarize(directories, output):
             title = "At genus level, " + title[0].lower() + title[1:]
     notes = [
         "Each dataset counts once per workflow and level. Top counts unique winners only. Ties and unavailable results remain in the denominator. Ranges use measured shares only.",
-        "Settings match by name. Values such as cut lengths may differ. Interactions and residuals are excluded from the ranking. Blank shares are unavailable.",
+        "Settings match by name. Values such as cut lengths may differ. The headline requires at least two varied settings. Interactions and residuals are excluded from the ranking. Blank shares are unavailable.",
     ]
     if issues:
         notes.append(

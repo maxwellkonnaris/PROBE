@@ -169,3 +169,50 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
         )
         for phrase in phrases:
             assert phrase in dom, (folder.name, phrase)
+
+
+def test_constant_outcomes_are_not_review_items(tmp_path):
+    report = make(tmp_path, "constant-depth")
+    dest = tmp_path / "out"
+    summary.summarize([report], dest)
+    constant = {"depth", "zeros", "richness", "detection"}
+    details = list(tables.rows(dest / "dataset_summary.tsv"))
+    assert {
+        r["outcome"] for r in details if r["top_setting"] == "no variation"
+    } == constant
+    assert not any(r["outcome"] in constant for r in tables.rows(dest / "checks.tsv"))
+
+
+def test_single_setting_cannot_win_headline(tmp_path):
+    folder = tmp_path / "input"
+    folder.mkdir()
+    tables.write_rows(
+        folder / "design.tsv",
+        [
+            dict(
+                dataset="D",
+                workflow="Single",
+                run=i,
+                role="choice",
+                reason="test",
+                configuration=json.dumps({"cut": ["a", i], "fixed": ["a", 1]}),
+            )
+            for i in (1, 2)
+        ],
+    )
+    tables.write_rows(
+        folder / "counts.tsv",
+        [
+            dict(run=i, sample="s", feature=f, count=v)
+            for i in (1, 2)
+            for f, v in [("x", i), ("y", 5)]
+        ],
+    )
+    report = tmp_path / "one"
+    sensitivity.sensitivity(report, folder)
+    dest = tmp_path / "summary"
+    summary.summarize([report], dest)
+    assert "No unique leader" in json.loads((dest / "report.json").read_text())["title"]
+    assert any(
+        r["top_setting"] == "cut" for r in tables.rows(dest / "dataset_summary.tsv")
+    )
