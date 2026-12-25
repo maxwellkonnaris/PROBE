@@ -173,6 +173,13 @@ def test_finished_findings_exclude_failure_and_split_controls(tmp_path, monkeypa
 
     monkeypatch.setattr(aldex, "compare", fit)
     sensitivity.sensitivity(dest, src, case="b", control="a")
+    bounds = list(tables.rows(dest / "effect_bounds.tsv"))
+    assert bounds and all(r["finished"] == r["tested"] == "3" for r in bounds)
+    assert {r["run"] for r in tables.rows(dest / "specifications.tsv")} == {
+        "A",
+        "C",
+        "D",
+    }
     stable = list(tables.rows(dest / "conclusions.tsv"))
     assert {r["feature"] for r in stable} == {"X", "rare"}
     for row in stable:
@@ -297,7 +304,7 @@ def test_native_plan_checks_pair_geometry_without_running_tools(tmp_path, monkey
         plan_only=True,
     )
     runs = list(tables.rows(tmp_path / "alternative/design.tsv"))
-    assert len([r for r in runs if r["role"] == "stress"]) == 2
+    assert len([r for r in runs if r["role"] == "stress"]) == 7
 
 
 def test_typical_quality_and_stress_only(tmp_path):
@@ -324,7 +331,7 @@ def test_typical_quality_and_stress_only(tmp_path):
         for r in runs
         if r["role"] != "stress"
     )
-    assert len([r for r in runs if r["role"] == "half1"]) == 18
+    assert len([r for r in runs if r["role"] == "half1"]) == 36
 
 
 def test_genus_collapses_different_labels_and_preserves_half_checks(tmp_path):
@@ -425,3 +432,45 @@ def test_replay_freezes_verified_genus_assignments(tmp_path, monkeypatch):
     assert (first / "genus_counts.tsv").read_bytes() == (
         second / "genus_counts.tsv"
     ).read_bytes()
+
+
+def test_workflow_curve_and_cells_in_chrome(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+
+    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome:
+        pytest.skip("Chrome or Chromium required")
+    folder, dest = tmp_path / "input", tmp_path / "report"
+    fixture(folder, fail=True)
+    monkeypatch.setattr(aldex, "runtime", lambda: "fixture")
+
+    def fit(features, *args):
+        return (
+            [dict(feature=f, mean_log2_effect=-0.5, p_adj_bh=0.01) for f in features],
+            {},
+            [],
+        )
+
+    monkeypatch.setattr(aldex, "compare", fit)
+    sensitivity.sensitivity(dest, folder, case="b", control="a")
+    url = (dest / "report.html").as_uri() + "#dataset=D&taxon=X"
+    dom = subprocess.run(
+        [
+            chrome,
+            "--headless",
+            "--disable-gpu",
+            "--disable-background-networking",
+            f"--user-data-dir={tmp_path / 'profile'}",
+            "--dump-dom",
+            url,
+        ],
+        capture_output=True,
+        check=True,
+        timeout=45,
+    )
+    page = dom.stdout.decode().split("<script>")[0]
+    assert "ALDEx3 specification curve" in page
+    assert "How much did this feature change by sample?" in page
+    assert "Significant in 3 of 3 finished runs" in page
+    assert "across 3 of 3 finished runs with usable tests" in page

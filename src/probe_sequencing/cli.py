@@ -114,6 +114,26 @@ def register(cmd):
         help="Compare complete, primer-free DADA2, UNOISE and OTU workflows. Uses all reads and requires local tools.",
     )
     c.add_argument(
+        "--swarm",
+        action="store_true",
+        help="Include Swarm v3 with VSEARCH merging and chimera checks.",
+    )
+    c.add_argument(
+        "--mothur",
+        action="store_true",
+        help="Include the mothur MiSeq workflow with study-supplied references.",
+    )
+    c.add_argument(
+        "--deblur",
+        action="store_true",
+        help="Include QIIME 2 Deblur on quality-filtered forward reads.",
+    )
+    c.add_argument(
+        "--baseline-only",
+        action="store_true",
+        help="Run the first declared configuration of each selected workflow without perturbations or split controls.",
+    )
+    c.add_argument(
         "--amplicon-length",
         type=positive,
         help="Longest expected primer-free insert in bases. Required for paired workflows.",

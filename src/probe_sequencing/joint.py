@@ -1260,6 +1260,9 @@ def report(root, summary, opts, sections):
             detail[name] = rows
         elif name in (
             "feature_losses",
+            "mock_accuracy",
+            "matching_audit",
+            "effect_bounds",
             "matched_pairs",
             "group_zeros",
             "finding_bootstrap",
@@ -1289,6 +1292,43 @@ def report(root, summary, opts, sections):
                 for r in (sorted(items, key=lambda x: -x[key]) if key else items)[:100]
             ]
     if opts.get("workflows"):
+        priority = {
+            d: {f for f, v in items if v[0] is not None}
+            for d, items in detail["taxa"].items()
+        }
+        budgets = Counter()
+        detail["cells"] = []
+        for r in sections.get("cell_variability", []):
+            d, f = r["dataset"], r["feature"]
+            if f in priority.get(d, ()) and budgets[d] < 5000:
+                detail["cells"].append(
+                    {
+                        k: r[k]
+                        for k in (
+                            "dataset",
+                            "feature",
+                            "sample",
+                            "detected",
+                            "finished",
+                            "observed_zero",
+                            "not_represented",
+                            "reference_size",
+                            "log2_sd",
+                            "split_sd",
+                            "sd_ratio",
+                            "pair_agreement",
+                        )
+                    }
+                )
+                budgets[d] += 1
+        datasets = {r["run"]: r["dataset"] for r in sections["design"]}
+        detail["retention"] = []
+        budgets.clear()
+        for row in sections.get("step_reads", []):
+            d = datasets[row["run"]]
+            if budgets[d] < 100:
+                detail["retention"].append(dict(row, dataset=d))
+                budgets[d] += 1
         depth = defaultdict(list)
         for sample in sections["sample_metrics"]:
             if sample["stage"] == "final":

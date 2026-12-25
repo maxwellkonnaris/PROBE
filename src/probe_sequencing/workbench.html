@@ -20,7 +20,8 @@ button,a.action{display:inline-block;cursor:pointer;border:0;font:inherit;font-w
 <div id="hint"></div>
 <div id="source" hidden><label>Input folder<input id="folder" placeholder="reads"></label><small>Enter a path relative to your workspace or choose a folder below.</small><div id="files"></div></div>
 <div id="fastq" hidden><label>Longest primer-free insert in bases<input id="length" type="number" min="1" placeholder="Required for paired reads"></label>
-<label>Workflows<select id="engine"><option value="">DADA2 and VSEARCH</option><option value="dada2">DADA2 only</option><option value="vsearch">VSEARCH only</option></select></label>
+<label>Workflows<select id="engine"><option value="">DADA2 and VSEARCH</option><option value="dada2">DADA2 only</option><option value="vsearch">VSEARCH only</option><option value="swarm">Swarm only</option><option value="mothur">mothur only</option><option value="deblur">QIIME 2 Deblur only</option><option value="five">DADA2, VSEARCH, Swarm and mothur</option><option value="all">All six workflows</option></select></label>
+<label><input id="baseline" type="checkbox"> Baselines only, without splits or stress tests</label>
 <label><input id="halves" type="checkbox" checked> Include complementary split controls</label></div>
 <div id="matrix" hidden><label>Matrix files, one path per line<textarea id="matrices" rows="3" placeholder="counts/first.tsv&#10;counts/second.tsv"></textarea></label></div>
 <details id="da" hidden><summary>Test findings with ALDEx3</summary><p>Requires a matching groups.tsv and local R with ALDEx3. Leave both fields blank for counts only.</p><label>Case group<input id="case"></label><label>Control group<input id="control"></label></details>
@@ -38,15 +39,16 @@ async function api(path,body,binary=false){
 }
 const modes={
  demo:["Run example","Six synthetic samples, eight configurations and sixteen split controls. This example illustrates how to read the report."],
- plan:["Review plan","Scan primer-free FASTQ files and review proposed settings and run counts before execution."],
+ plan:["Review plan","Scan FASTQ files (primers.tsv enables Cutadapt) and review proposed settings and run counts before execution."],
  run:["Run workflows","Run all selected configurations at full depth. Review a plan first. This can take hours and needs the selected tools installed."],
  import:["Compare runs","Choose a directory containing design.tsv and counts.tsv. Include run_status.tsv for failed runs."],
  matrix:["Compare matrices","Use at least two feature-by-sample tables with matching samples. The first column contains feature IDs."]};
 function show(){const m=$("mode").value; $("source").hidden=["matrix","demo"].includes(m);$("matrix").hidden=m!=="matrix";$("fastq").hidden=!["plan","run"].includes(m);$("da").hidden=!["run","import"].includes(m);
  $("folder").required=!$("source").hidden;$("matrices").required=m==="matrix";[$("submit").textContent,$("hint").textContent]=modes[m];$("output").value="probe-"+m+"-"+new Date().toISOString().slice(0,19).replace("T","_").replaceAll(":","");$("error").textContent=""}
+$("baseline").onchange=()=>{$("halves").disabled=$("baseline").checked};
 function request(){const m=$("mode").value;let command="sensitivity",a={output:$("output").value.trim()};
  if(m==="demo")command="demo";else if(m==="matrix"){command="benchmark";a.matrices=$("matrices").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
- else{a.inputs=$("folder").value.trim();if(m!=="import"){a.workflows=true;a.plan_only=m==="plan";a.no_workflow_splits=!$("halves").checked;if($("length").value)a.amplicon_length=Number($("length").value);if($("engine").value)a[$("engine").value]=true}
+ else{a.inputs=$("folder").value.trim();if(m!=="import"){a.workflows=true;a.baseline_only=$("baseline").checked;a.plan_only=m==="plan";a.no_workflow_splits=!$("halves").checked;if($("length").value)a.amplicon_length=Number($("length").value);if(["all","five"].includes($("engine").value))Object.assign(a,{dada2:true,vsearch:true,swarm:true,mothur:true,deblur:$("engine").value==="all"});else if($("engine").value)a[$("engine").value]=true}
  if(!$("da").hidden)for(const k of ["case","control"])if($(k).value.trim())a[k]=$(k).value.trim()}
  return {request:{command,arguments:a}}}
 const urls=[];

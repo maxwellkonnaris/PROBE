@@ -65,7 +65,10 @@ def paired_records(path, mate=None):
             raise ValueError(f"Different mate counts at record {n}")
         if mate is not None:
             left, right = pair[0][0], pair[1][0]
-            if (
+            archive_pair = right == left[:-1] + b"2" and re.fullmatch(
+                rb"[SED]RR[0-9]+\.[0-9]+\.1", left
+            )
+            if not archive_pair and (
                 left.removesuffix(b"/1") != right.removesuffix(b"/2")
                 or left.endswith(b"/2")
                 or right.endswith(b"/1")

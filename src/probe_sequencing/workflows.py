@@ -19,24 +19,28 @@ VSEARCH = "https://manpages.debian.org/testing/vsearch/vsearch.1.en.html"
 def defaults(paired):
     # First level of each setting is the baseline. Never infer a cut from an outcome.
     common = {
-        "max_ee": (
-            ["1", "2"],
-            "One expected error and a less stringent two-error comparison.",
+        "max_ee": (["1"], "Expected-error limit for discovering centroids."),
+        "mapping_input": (
+            ["merged", "filtered"] if paired else ["raw", "filtered"],
+            "Recruit before filtering or use only the filtered discovery reads.",
         ),
-        **(
-            {
-                "min_overlap": (
-                    ["10", "20"],
-                    "VSEARCH default and a longer overlap check.",
-                ),
-                "max_diffs": (["10"], "VSEARCH merge default."),
-            }
-            if paired
-            else {}
+        "assignment_search": (
+            ["best"],
+            "Exhaustive search, one highest-identity match per query.",
         ),
     }
+    if paired:
+        common.update(
+            min_overlap=(["10"], "VSEARCH default. Review for short overlaps."),
+            max_diffs=(
+                ["10", "5"],
+                "VSEARCH default and stricter USEARCH merge limit.",
+            ),
+        )
     return {
         "DADA2": {
+            "detect_singletons": (["off"], "DADA2 default singleton detection."),
+            "omega_a": (["1e-40"], "DADA2 default abundance threshold."),
             "truncation": (
                 ["0:0" if paired else "0"],
                 "No fixed cut without a study-specific quality review. Truncate at Q2.",
@@ -49,18 +53,17 @@ def defaults(paired):
                 ["independent", "pseudo", "pooled"],
                 "Compare documented levels of sharing across samples.",
             ),
-            "chimera": (["consensus"], "DADA2 tutorial consensus removal."),
+            "chimera": (
+                ["consensus", "pooled"],
+                "DADA2 tutorial consensus removal and documented pooled alternative.",
+            ),
         },
         "UNOISE": {
             **common,
             "minsize": (["8", "4"], "Minimum abundance for centroid discovery."),
             "assignment_identity": (
                 ["0.97"],
-                "PROBE recruitment threshold for filtered reads after centroid discovery.",
-            ),
-            "assignment_search": (
-                ["best"],
-                "Search all eligible centroids and retain the highest-identity hit. Ties take one match.",
+                "PROBE recruitment threshold after centroid discovery.",
             ),
             "alpha": (["2"], "VSEARCH UNOISE default abundance skew."),
             "chimera": (["uchime3_denovo"], "Post-denoising chimera check for UNOISE."),
@@ -72,8 +75,8 @@ def defaults(paired):
                 "Conventional 97% clusters and a finer 99% comparison.",
             ),
             "singletons": (
-                ["remove", "keep"],
-                "Compare exclusion and retention of globally unique sequences during centroid discovery.",
+                ["remove"],
+                "Remove singletons during centroid discovery.",
             ),
             "chimera": (
                 ["uchime_denovo"],
@@ -86,7 +89,11 @@ def defaults(paired):
 def validate(key, value, paired, stress):
     choices = {
         "pool": ("independent", "pseudo", "pooled"),
+        "fastidious": ("on", "off"),
+        "detect_singletons": ("off", "on"),
+        "omega_a": ("1e-40", "1e-20"),
         "assignment_search": ("best", "first"),
+        "mapping_input": ("merged", "raw", "filtered"),
         "singletons": ("keep", "remove"),
         "chimera": (
             "consensus",
@@ -128,20 +135,33 @@ def validate(key, value, paired, stress):
     return ":".join(result)
 
 
-def plan(folder, options, inventory):
-    libs = list(reads.inventory(folder))
+def plan(folder, options, inventory, libs=None):
+    libs = list(reads.inventory(folder)) if libs is None else libs
     paired = bool(libs[0]["Fastq2"])
     longest = options["amplicon_length"]
-    if paired and (not longest or longest < 1):
+    forward_only = options.get("deblur") and not any(
+        options.get(k) for k in ("dada2", "vsearch", "swarm", "mothur")
+    )
+    if paired and not forward_only and (not longest or longest < 1):
         raise ValueError(
             "Supply --amplicon-length for the longest expected primer-free insert, including biological length variation."
         )
     if longest and not paired:
         raise ValueError("Omit --amplicon-length for single-end workflows.")
-    if (folder / "primers.tsv").exists():
-        raise ValueError(
-            "Workflow mode requires primer-free FASTQ. Remove primers upstream."
-        )
+    batches = {}
+    if (folder / "sequencing_runs.tsv").exists():
+        for r in tables.rows(
+            folder / "sequencing_runs.tsv", ["sample", "sequencing_run"]
+        ):
+            if r["sample"] in batches or not r["sequencing_run"].strip():
+                raise ValueError(
+                    "Use one sequencing_run per sample in sequencing_runs.tsv"
+                )
+            batches[r["sample"]] = r["sequencing_run"]
+        if set(batches) != {lib["Accession"] for lib in libs}:
+            raise ValueError("sequencing_runs.tsv must match all FASTQ samples")
+    for lib in libs:
+        lib["batch"] = batches.get(lib["Accession"], "single-run assumption")
     if (folder / "choices.tsv").exists():
         raise ValueError(
             "Use workflows.tsv for workflow-specific settings. Keep legacy choices.tsv in a separate input folder."
@@ -159,11 +179,13 @@ def plan(folder, options, inventory):
         if bool(lib["Fastq2"]) != paired:
             raise ValueError("Separate paired and single-end libraries.")
         sizes = Counter()
+        scores = [set() for _ in cuts]
         bins = [Counter() for _ in cuts]
         bases = [Counter() for _ in cuts]
         for pair in reads.paired_records(lib["Fastq1"], lib["Fastq2"] or None):
             sizes[tuple(len(r[1]) for r in pair)] += 1
             for side, (_, _, q) in enumerate(pair):
+                scores[side].update(q)
                 for i in range(0, len(q), 10):
                     chunk = q[i : i + 10]
                     bins[side][i] += sum(chunk) - 33 * len(chunk)
@@ -200,6 +222,13 @@ def plan(folder, options, inventory):
         inventory.append(
             dict(
                 sample=lib["Accession"],
+                sequencing_run=lib["batch"],
+                quality_levels=":".join(str(len(q)) for q in scores),
+                check_binning=any(len(q) <= 5 for q in scores),
+                input_fragments=lib.get("raw_fragments", total),
+                primers_removed="cutadapt"
+                if "raw_fragments" in lib
+                else "supplied primer-free",
                 available=total,
                 analyzed=total,
                 sampled_out=0,
@@ -221,7 +250,7 @@ def plan(folder, options, inventory):
             or candidate == cap
         ):
             continue
-        if paired and sum(candidate) < longest + 20:
+        if paired and not forward_only and sum(candidate) < longest + 20:
             continue
         if any(
             not any(all(x <= n for x, n in zip(candidate, pair)) for pair in sizes)
@@ -240,8 +269,13 @@ def plan(folder, options, inventory):
     if not options["vsearch"]:
         enabled.pop("UNOISE")
         enabled.pop("OTU")
+    from . import extra_workflows
+
     changes = {}
     stress = []
+    extra_workflows.configure(
+        options, paired, typical, folder, enabled, stress, lengths
+    )
     path = folder / "workflows.tsv"
     if path.exists():
         for r in tables.rows(
@@ -267,8 +301,20 @@ def plan(folder, options, inventory):
                 and value.startswith("uchime") == (w == "DADA2")
             ):
                 raise ValueError("Chimera setting belongs to another workflow")
+            if k == "mapping_input" and value == ("raw" if paired else "merged"):
+                raise ValueError("Use merged for paired input and raw for single reads")
+            if tier == "main" and (
+                (k == "assignment_search" and value == "first")
+                or (k == "singletons" and value == "keep")
+                or (k == "min_reads" and value == "1")
+                or (k == "detect_singletons" and value == "on")
+                or (k == "omega_a" and value == "1e-20")
+                or (w in ("OTU", "UNOISE") and k == "max_ee" and value == "2")
+            ):
+                raise ValueError(f"Use tier stress for {w} / {k} = {value}")
             item = (value, r["reason"], r["source"])
             if tier == "stress":
+                stress = [x for x in stress if (x[0], x[1], x[2][0]) != (w, k, value)]
                 stress.append((w, k, item))
             else:
                 changes.setdefault((w, k), []).append(item)
@@ -289,6 +335,15 @@ def plan(folder, options, inventory):
                     (zeros, "No fixed cut is a stress test for 16S.", DADA),
                 )
             )
+    for w, k, v, why in [
+        ("DADA2", "detect_singletons", "on", "Permit singleton detection."),
+        ("DADA2", "omega_a", "1e-20", "Relax the abundance threshold."),
+        ("UNOISE", "max_ee", "2", "Relax filtering for centroid discovery."),
+        ("OTU", "max_ee", "2", "Relax filtering for centroid discovery."),
+        ("OTU", "singletons", "keep", "Retain singleton candidates during clustering."),
+    ]:
+        if w in enabled and not any((a, b, x[0]) == (w, k, v) for a, b, x in stress):
+            stress.append((w, k, (v, why, DADA if w == "DADA2" else VSEARCH)))
     runs, levels = [], []
     for w, settings in enabled.items():
         menu = {}
@@ -303,7 +358,7 @@ def plan(folder, options, inventory):
                         if w == "DADA2"
                         else "https://pmc.ncbi.nlm.nih.gov/articles/PMC5012273/"
                         if k == "identity"
-                        else VSEARCH,
+                        else extra_workflows.SOURCES.get(w, VSEARCH),
                     )
                     for v in values
                 ],
@@ -312,6 +367,8 @@ def plan(folder, options, inventory):
                 raise ValueError(
                     "No feasible 16S truncation with sufficient overlap. Check --amplicon-length or provide reviewed truncation values in workflows.tsv."
                 )
+            if options.get("baseline_only"):
+                items = items[:1]
             menu[k] = [v for v, _, _ in items]
             if len(set(menu[k])) != len(items):
                 raise ValueError(f"Duplicate {w} {k} level")
@@ -339,7 +396,7 @@ def plan(folder, options, inventory):
             (dict(zip(menu, values)), "choice") for values in product(*menu.values())
         ]
         for name, k, (v, why, src) in stress:
-            if name == w:
+            if name == w and not options.get("baseline_only"):
                 if v in menu[k]:
                     raise ValueError("Stress values must differ from main levels")
                 levels.append(
@@ -357,10 +414,18 @@ def plan(folder, options, inventory):
             cuts = list(
                 map(int, config.get("truncation", "0:0" if paired else "0").split(":"))
             )
-            required = 20 if w == "DADA2" else int(config.get("min_overlap", 0))
+            required = (
+                20
+                if w == "DADA2"
+                else int(config.get("min_overlap", 10 if w == "Swarm" else 0))
+            )
+            if w == "Deblur":
+                cuts[0] = int(config["trim_length"])
             for lib, sizes in zip(libs, lengths):
 
                 def usable(pair):
+                    if w == "Deblur":
+                        return 50 <= cuts[0] <= pair[0]
                     kept = [c or n for c, n in zip(cuts, pair)]
                     return all(50 <= x <= n for x, n in zip(kept, pair)) and (
                         not paired or sum(kept) >= longest + required
@@ -388,7 +453,7 @@ def plan(folder, options, inventory):
                     ),
                 )
             )
-    if not options.get("no_workflow_splits"):
+    if not options.get("no_workflow_splits") and not options.get("baseline_only"):
         for row in list(runs):
             if row["role"] == "choice":
                 for role in ("half1", "half2"):
@@ -416,6 +481,20 @@ def plan(folder, options, inventory):
                 )
             else:
                 level["reason"] = "VSEARCH UNOISE default abundance."
+        if level["source"] == VSEARCH and level["setting"] == "mapping_input":
+            level["source"] = (
+                "https://github.com/torognes/vsearch/wiki/Alternative-VSEARCH-pipeline"
+                if level["value"] == "filtered"
+                else "https://www.drive5.com/usearch/manual/cmd_otutab.html"
+            )
+        if (
+            level["setting"] == "max_diffs"
+            and level["value"] == "5"
+            and level["source"] == VSEARCH
+        ):
+            level["source"] = (
+                "https://www.drive5.com/usearch/manual/cmd_fastq_mergepairs.html"
+            )
         if level["setting"] == "max_ee" and level["source"] == VSEARCH:
             level["source"] = (
                 "https://pmc.ncbi.nlm.nih.gov/articles/PMC9580936/"
@@ -433,6 +512,20 @@ def invoke(args, cwd):
 
 
 def dada(libs, config, opts, tmp, assign):
+    batches = {}
+    for lib in libs:
+        batches.setdefault(lib["batch"], []).append(lib)
+    counts, stages = {}, {}
+    for i, subset in enumerate(batches.values()):
+        work = tmp / str(i)
+        work.mkdir()
+        c, s = dada_batch(subset, config, opts, work, assign)
+        counts.update(c)
+        stages.update(s)
+    return counts, stages
+
+
+def dada_batch(libs, config, opts, tmp, assign):
     table = tmp / "input.tsv"
     tables.write_rows(
         table,
@@ -451,6 +544,16 @@ def dada(libs, config, opts, tmp, assign):
     cuts = config["truncation"].split(":")
     dest = tmp / "out"
     with as_file(tools.asset("run_dada2.R")) as script:
+        # The shared R entry point stays identical across PROBE and Biowzrd.
+        if config.get("detect_singletons") == "on" or config.get("omega_a") == "1e-20":
+            singletons = "TRUE" if config.get("detect_singletons") == "on" else "FALSE"
+            omega = "1e-20" if config.get("omega_a") == "1e-20" else "1e-40"
+            driver = tmp / "stress.R"
+            driver.write_text(
+                f"dada2::setDadaOpt(DETECT_SINGLETONS={singletons}, OMEGA_A={omega})\n"
+                + script.read_text()
+            )
+            script = driver
         invoke(
             [
                 "Rscript",
@@ -494,7 +597,7 @@ def cluster(libs, workflow, cfg, opts, tmp, assign):
     def run(*args):
         invoke(["vsearch", *args, "--quiet", "--threads", opts["threads"]], tmp)
 
-    filtered = {}
+    queries = {}
     stages = {}
     pooled = Counter()
     for i, r in enumerate(libs):
@@ -538,9 +641,11 @@ def cluster(libs, workflow, cfg, opts, tmp, assign):
         if dest.exists() and dest.stat().st_size:
             row.update(s.decode().upper() for _, s, _ in reads.records(dest))
         stage["filtered"] = sum(row.values())
-        filtered[r["Accession"]] = row
+        queries[r["Accession"]] = (
+            dest if cfg["mapping_input"] == "filtered" else Path(path)
+        )
         pooled.update(row)
-    counts = {s: Counter() for s in filtered}
+    counts = {s: Counter() for s in queries}
     if not pooled:
         return counts, stages
     seqs = sorted(pooled, key=lambda x: (-pooled[x], x))
@@ -581,18 +686,29 @@ def cluster(libs, workflow, cfg, opts, tmp, assign):
         db = "clean.fa"
     if not (tmp / db).stat().st_size:
         return counts, stages
-    # Recruit filtered reads, including those excluded from centroid discovery.
+    # Discovery and recruitment have different denominators. Never discard a
+    # query solely because it was filtered out of centroid discovery.
+    query_ids = {}
+    with (tmp / "queries.fa").open("w") as fasta:
+        for path in queries.values():
+            if path.exists() and path.stat().st_size:
+                for _, seq, _ in reads.records(path):
+                    seq = seq.upper()
+                    if seq not in query_ids:
+                        query_ids[seq] = len(query_ids)
+                        fasta.write(f">{query_ids[seq]}\n{seq.decode()}\n")
+    exhaustive = cfg["assignment_search"] == "best"
     run(
         "--usearch_global",
-        "reads.fa",
+        "queries.fa",
         "--db",
         db,
         "--id",
         cfg.get("identity", cfg.get("assignment_identity")),
         "--maxaccepts",
-        0 if cfg.get("assignment_search") == "best" else 1,
+        0 if exhaustive else 1,
         "--maxrejects",
-        0 if cfg.get("assignment_search") == "best" else 32,
+        0 if exhaustive else 32,
         "--maxhits",
         1,
         "--strand",
@@ -605,17 +721,16 @@ def cluster(libs, workflow, cfg, opts, tmp, assign):
         for line in f:
             fields = line.split("\t")
             if fields[0] == "H":
-                source, target = (seqs[int(x.split(";")[0])] for x in fields[8:10])
-                mapping[source] = target
-    for i, (s, row) in enumerate(filtered.items()):
-        if assign and row:
-            for label, seq, _ in reads.records(tmp / f"filtered{i}.fq"):
-                target = mapping.get(seq.decode().upper())
-                if target:
-                    assign(s, int(label), target)
-        for f, n in row.items():
-            if f in mapping:
-                counts[s][mapping[f]] += n
+                mapping[int(fields[8])] = seqs[int(fields[9].split(";")[0])]
+    for sample, path in queries.items():
+        if not path.exists() or not path.stat().st_size:
+            continue
+        for label, seq, _ in reads.records(path):
+            target = mapping.get(query_ids[seq.upper()])
+            if target:
+                counts[sample][target] += 1
+                if assign:
+                    assign(sample, int(label), target)
     return counts, stages
 
 
@@ -638,7 +753,7 @@ def prepared(libs, inventory, opts, tmp):
         with ExitStack() as stack:
             files = {}
             for role in sources:
-                entry = dict(Accession=lib["Accession"], Fastq2="")
+                entry = dict(Accession=lib["Accession"], Fastq2="", batch=lib["batch"])
                 files[role] = []
                 for side in range(2 if lib["Fastq2"] else 1):
                     path = tmp / f"{i}-{role}-{side}.fq"
@@ -673,7 +788,7 @@ def run_grid(sources, design, opts, inventory, traces):
             s: (n // 2 if role == "half1" else n - n // 2 if role == "half2" else n)
             for s, n in sizes.items()
         }
-        if role == "choice":
+        if role == "choice" and w not in ("Deblur", "mothur"):
             from array import array
 
             labels = {"Lost": 0}
@@ -689,11 +804,20 @@ def run_grid(sources, design, opts, inventory, traces):
         try:
             with TemporaryDirectory() as folder:
                 tmp = Path(folder)
-                counts, stages = (
-                    dada(libs, cfg, opts, tmp, assign)
-                    if w == "DADA2"
-                    else cluster(libs, w, cfg, opts, tmp, assign)
-                )
+                from . import extra_workflows
+
+                if w == "DADA2":
+                    counts, stages = dada(libs, cfg, opts, tmp, assign)
+                elif w == "Swarm":
+                    counts, stages = extra_workflows.swarm(libs, cfg, opts, tmp, assign)
+                elif w == "Deblur":
+                    counts, stages = extra_workflows.deblur(libs, cfg, opts, tmp)
+                elif w == "mothur":
+                    counts, stages = extra_workflows.mothur(
+                        libs, cfg, opts, tmp, opts["study_folder"]
+                    )
+                else:
+                    counts, stages = cluster(libs, w, cfg, opts, tmp, assign)
         except (ValueError, subprocess.SubprocessError) as exc:
             errors[run] = str(exc)
             continue
@@ -711,6 +835,8 @@ def run_grid(sources, design, opts, inventory, traces):
             if w != "DADA2":
                 stages[s]["assigned"] = n
             for step, after in stages[s].items():
+                if step == "assigned" and cfg.get("mapping_input") in ("merged", "raw"):
+                    before = stages[s].get("merged", totals[s])
                 if after > before:
                     raise ValueError("Read accounting increased during " + step)
                 tracking.append(
@@ -718,9 +844,13 @@ def run_grid(sources, design, opts, inventory, traces):
                         run=run,
                         sample=s,
                         step=step,
+                        input_stage=cfg["mapping_input"]
+                        if step == "assigned" and "mapping_input" in cfg
+                        else "previous",
                         reads_in=before,
                         reads_out=after,
                         lost=before - after,
+                        loss_pct=100 * (before - after) / before if before else "",
                     )
                 )
                 before = after
@@ -818,7 +948,7 @@ def genus_comparison(
     if matrices:
         tables.write_rows(root / "genus_counts.tsv", sensitivity.long_rows(matrices))
     status, samples, _ = sensitivity.output_rows(design, matrices, errors, {})
-    inputs = dict(run_status=status, sample_metrics=samples)
+    inputs = dict(run_status=status, sample_metrics=samples, design=design)
     if opts["case"]:
         inputs.update(
             stability.compare(
@@ -847,6 +977,8 @@ def genus_comparison(
     for table in result.values():
         for r in table:
             r["dataset"] += " · genus"
+    for row in result.get("matching_audit", []):
+        row["level"] = "genus"
     result["genus_map"] = [
         dict(feature=f, genus=g) for f, g in sorted(taxonomy.items())
     ]
@@ -1079,6 +1211,10 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
         early = [
             r["sample"] for r in sections.get("sampling", []) if r.get("early_decline")
         ]
+        if any(r.get("check_binning") for r in sections.get("sampling", [])):
+            warnings.append(
+                f"{d} · Five or fewer observed quality scores in a mate. Check encoding, binning and the DADA2 error model before interpretation."
+            )
         if early:
             warnings.append(
                 f"{d} · Quality declines at least 20 bases earlier than typical in: {', '.join(early)}. Review quality_bins.tsv."
@@ -1208,7 +1344,7 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 for i in idx
             )
         }
-        if unsupported:
+        if unsupported and not opts.get("no_workflow_splits"):
             warnings.append(
                 f"{d} · Split controls missing, failed or empty for {', '.join(sorted(unsupported))}. Overall noise unavailable."
             )
@@ -1232,6 +1368,20 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                         for i, r in enumerate(half)
                     ]
                 )
+        if d not in depth_only:
+            from . import diagnostics
+
+            sequences = {
+                r["feature"]: r["sequence"]
+                for r in sections.get("shared_regions", [])
+                if r["dataset"] == d
+            }
+            diagnostics.matching(d, ids, full, out, sequences)
+            diagnostics.cells(
+                d, ids, groups, configs, full, names, controls, unsupported, out
+            )
+            if opts["case"]:
+                diagnostics.findings(d, ids, sections, out)
         for metric in (
             ("depth",)
             if d in depth_only
