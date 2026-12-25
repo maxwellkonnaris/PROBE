@@ -10,7 +10,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from scoring import damage, noise
+
+if __package__:
+    from .scoring import damage, noise, typical_length
+else:
+    from scoring import damage, noise, typical_length
 
 from probe_sequencing import amplicons, joint, reads, spread, tables, workflows
 
@@ -41,10 +45,9 @@ def compare(args, opts, libs, inventory, base):
                 sum(a) <= sum(b) or a[0] < b[0] or a[1] < b[1]
                 for a, b in zip(cuts, cuts[1:])
             )
-            or not 12 <= sum(cuts[-1]) - args.amplicon_length <= 20
         ):
             raise ValueError(
-                "Give at least three decreasing paired cuts ending at 12–20 bases of overlap."
+                "Give at least three decreasing paired cuts. End below 12 bases of typical overlap."
             )
         configs = [
             dict(truncation=cut, max_ee=ee)
@@ -52,26 +55,40 @@ def compare(args, opts, libs, inventory, base):
         ]
         plan = [change(base, str(i), **c) for i, c in enumerate(configs)]
     tables.write_rows(args.output / "plan.tsv", plan)
-    matrices, _, _, errors = workflows.execute(libs, plan, opts, inventory, {})
+    matrices, _, _, errors = workflows.execute(
+        libs, plan, dict(opts, damage_check=not duplicate), inventory, {}
+    )
     if errors:
         raise ValueError(f"Incomplete check. Failed runs {errors}")
     retained = [
         sum(sum(clean(x).values()) for x in matrices[r["run"]]["final"].values())
         for r in plan
     ]
-    tables.write_rows(
-        args.output / "retention.tsv",
-        [
-            dict(run=r["run"], **c, retained=n)
-            for r, c, n in zip(plan, configs, retained)
-        ],
-    )
+    records = [
+        dict(run=r["run"], **c, retained=n) for r, c, n in zip(plan, configs, retained)
+    ]
+    if not duplicate:
+        typical = typical_length(
+            clean(x) for r in plan[:2] for x in matrices[r["run"]]["final"].values()
+        )
+        overlaps = [sum(c) - typical if typical else "" for c in cuts]
+        for i, r in enumerate(records):
+            r.update(typical_length=typical or "", overlap=overlaps[i // 2])
+    tables.write_rows(args.output / "retention.tsv", records)
+    if not duplicate and not typical:
+        return [
+            dict(
+                workflow=base["workflow"],
+                status="unavailable",
+                message="No retained reads at the longest cut to estimate merged length.",
+            )
+        ]
     if not amplicons.align_features(plan, matrices, {}):
         raise ValueError("No shared sequence window.")
     gram = np.zeros((len(plan), len(plan)))
     for lib in libs:
         rows = [clean(matrices[r["run"]]["final"][lib["Accession"]]) for r in plan]
-        if not all(rows):
+        if duplicate and not all(rows):
             raise ValueError(
                 "An empty sample prevents a complete comparison. See retention.tsv."
             )
@@ -94,8 +111,11 @@ def compare(args, opts, libs, inventory, base):
         )
     else:
         kept = np.mean(np.reshape(retained, (-1, 2)), axis=1).tolist()
-        passed = damage(kept, values["truncation"], values["max_ee"])
-        message = f"Mean retained fragments by cut {kept}. See shares.tsv for the sampled count comparison."
+        passed = damage(kept, overlaps, values["truncation"], values["max_ee"])
+        message = (
+            f"Typical merged length {typical} bases. Overlap by cut {overlaps}. "
+            f"Mean retained fragments {kept}. Pass requires ≥90% loss below 12 bases of overlap and truncation ranked first."
+        )
     return [dict(workflow=w, status="pass" if passed else "warn", message=message)]
 
 

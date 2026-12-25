@@ -584,7 +584,7 @@ def dada(libs, config, opts, tmp, assign):
         counts.update(c)
         stages.update(s)
         outputs.append(work / "out")
-    if combine:
+    if combine and any(counts.values()):
         code = """
         args <- commandArgs(TRUE)
         tables <- lapply(args[-(1:2)], readRDS)
@@ -656,6 +656,23 @@ def dada_batch(libs, config, opts, tmp, assign):
                 + script.read_text()
             )
             script = driver
+        if opts.get("damage_check"):
+            # The shared driver normally rejects zero-column outputs. Preserve
+            # measured zero merges for the manual overlap challenge only.
+            source = script.read_text(encoding="utf8")
+            source = source.replace(
+                "counts <- dada2::makeSequenceTable(samples)",
+                "counts <- if (all(vapply(samples, nrow, integer(1)) == 0L)) "
+                "matrix(0L, length(ids), 0, dimnames=list(ids, character())) "
+                "else dada2::makeSequenceTable(samples)",
+            )
+            source = source.replace(
+                'if (chimera == "none") counts',
+                'if (!ncol(counts) || chimera == "none") counts',
+            )
+            source = source.replace("if (!ncol(clean) || !identical", "if (!identical")
+            script = tmp / "damage.R"
+            script.write_text(source, encoding="utf8")
         invoke(
             [
                 "Rscript",

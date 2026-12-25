@@ -1,5 +1,6 @@
 """Pure arithmetic for the optional checks. No FASTQ or tool access."""
 
+from collections import Counter
 from itertools import combinations
 
 import numpy as np
@@ -32,5 +33,23 @@ def noise(values, halves, outcome):
     )
 
 
-def damage(kept, cut, other):
-    return cut > other and all(a > b for a, b in zip(kept, kept[1:]))
+def typical_length(profiles):
+    lengths = Counter()
+    for row in profiles:
+        for seq, n in row.items():
+            lengths[len(seq)] += n
+    total = sum(lengths.values())
+    seen = 0
+    for length in sorted(lengths):
+        seen += lengths[length]
+        if 2 * seen >= total:
+            return length
+    return None
+
+
+def damage(kept, overlaps, cut, other):
+    """A collapse is a loss of at least 90% from the last feasible cut."""
+    crossing = next((i for i, n in enumerate(overlaps) if n < 12), None)
+    if not crossing or kept[crossing - 1] <= 0:
+        return False
+    return cut > other and max(kept[crossing:]) <= 0.1 * kept[crossing - 1]
