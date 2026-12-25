@@ -1166,9 +1166,20 @@ def report_profiles(sections):
 
         priority = {f for f, v in features.items() if v[3] or v[4]}
         priority.update(sorted(features, key=change)[:50])
+        examples = {
+            r["feature"]
+            for r in sections.get("example_abundance", [])
+            if r["dataset"] == d
+        }
+        priority.update(examples.intersection(features))
         ordered = sorted(
             priority,
-            key=lambda f: (-features[f][3], -features[f][4], change(f)),
+            key=lambda f: (
+                f not in examples,
+                -features[f][3],
+                -features[f][4],
+                change(f),
+            ),
         )
         budget = 24000
         lookup[d] = {}
@@ -1230,6 +1241,13 @@ def report(root, summary, opts, sections):
     summary["pipelines"] = sum(r["role"] == "choice" for r in sections["design"])
     summary["matched_runs"] = sum(r["role"] == "matched" for r in sections["design"])
     detail = {"datasets": sorted({r["dataset"] for r in sections["design"]})}
+    from . import study
+
+    detail["taxon_overview"] = list(
+        study.overview(
+            sections.get("taxon_sources", []), sections.get("merged_missing", [])
+        )
+    )
     detail["taxa"], detail["finding_counts"] = report_profiles(sections)
     selected = {d: {f for f, _ in items} for d, items in detail["taxa"].items()}
     detail["sources"] = [
@@ -1248,6 +1266,7 @@ def report(root, summary, opts, sections):
             "workflow_shares",
             "merged_workflow_shares",
             "merged_headlines",
+            "example_abundance",
             "merged_grid",
             "workflow_levels",
             "workflow_status",
@@ -1308,7 +1327,8 @@ def report(root, summary, opts, sections):
             for d, items in detail["taxa"].items()
         }
         detail["merged_missing"] = [
-            r for r in sections.get("merged_missing", [])
+            r
+            for r in sections.get("merged_missing", [])
             if r["feature"] in priority.get(r["dataset"], ())
         ]
         budgets = Counter()

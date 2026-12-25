@@ -63,3 +63,48 @@ def test_merge_preserves_depth_and_recomputes_controls(tmp_path):
         c: c,
         other: other,
     }
+
+
+def test_report_outcome_and_example(tmp_path):
+    import subprocess
+
+    from probe_sequencing import example
+
+    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome:
+        pytest.skip("needs Chrome")
+    folder = tmp_path / "demo"
+    example.demo(folder)
+    page = tmp_path / "check.html"
+    page.write_text(
+        (folder / "report.html").read_text()
+        + """
+    <script>
+    const fixed=$("sources").textContent;
+    const tests=[];
+    for(const k of ["composition","counts","detection","richness","zeros"]){
+      $("metric").value=k;
+      $("metric").dispatchEvent(new Event("change"));
+      tests.push($("lead").textContent.toLowerCase().includes(outcomes[k].toLowerCase()));
+      tests.push($("sources").textContent===fixed);
+      if(k==="composition")tests.push(!!document.querySelector("#overview .luck"));
+      if(k==="zeros")tests.push($("luckNote").textContent.includes("probably too high"));
+    }
+    $("example").click();
+    tests.push($("profile").textContent.includes("Mean relative abundance by workflow"));
+    document.body.textContent=tests.every(Boolean)?"checks passed":JSON.stringify(tests);
+    </script>"""
+    )
+    dom = subprocess.check_output(
+        [
+            chrome,
+            "--headless",
+            "--disable-gpu",
+            "--disable-background-networking",
+            f"--user-data-dir={tmp_path / 'profile'}",
+            "--dump-dom",
+            page.as_uri(),
+        ],
+        timeout=45,
+    ).decode()
+    assert "<body>checks passed" in dom, dom[-400:]

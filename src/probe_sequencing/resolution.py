@@ -197,9 +197,8 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
     out["merged_taxon_sources"] = list(
         study.sources(eligible, status, projected, blocks, set())
     )
-    out["merged_headlines"] = [
-        dict(dataset=d, headline=text)
-        for d, text in study.headlines(out["merged_taxon_sources"]).items()
-    ]
+    out["merged_headlines"] = list(
+        study.overview(out["merged_taxon_sources"], clustered=True)
+    )
     warnings.extend("Merged 97% · " + w for w in notes if "Split controls" not in w)
     return dict(out), warnings

@@ -1014,7 +1014,12 @@ def genus_comparison(
     result, warnings = compare(
         folder, design, matrices, blocks, opts, inputs, set(), mapped
     )
-    result["taxon_sources"] = list(study.sources(design, status, matrices, blocks, set()))
+    result["example_abundance"] = []
+    result["taxon_sources"] = list(
+        study.sources(
+            design, status, matrices, blocks, set(), result["example_abundance"]
+        )
+    )
     for k in ("pipeline_effects", "conclusions", "conclusion_runs"):
         if k in inputs:
             result[k] = inputs[k]

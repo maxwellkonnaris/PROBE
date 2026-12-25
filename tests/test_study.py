@@ -57,8 +57,8 @@ def test_report_scope(tmp_path):
     assert "same 6 samples 8 ways, using 2 workflows" in text
     assert "No groups supplied" in text
     html = (tmp_path / "out/report.html").read_text()
-    assert "Expected from chance" in html and "Split noise (pp)" not in html
-    assert "Settings matter more" in html and "assigned reads per sample" in html
+    assert "Size of luck alone" in html and "Split noise (pp)" not in html
+    assert "from which workflow you pick" in html and "assigned reads per sample" in html
 
 
 def test_single_sample_group_guidance():

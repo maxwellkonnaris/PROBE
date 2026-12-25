@@ -46,7 +46,7 @@ def weights(labels):
     return np.array([1 / len(sizes) / sizes[u] for u in labels])
 
 
-def sources(design, status, matrices, blocks, depth_only):
+def sources(design, status, matrices, blocks, depth_only, examples=None):
     for d, runs in main_runs(design, status).items():
         full = [matrices[r["run"]]["final"] for r in runs]
         names = sorted(full[0])
@@ -78,11 +78,12 @@ def sources(design, status, matrices, blocks, depth_only):
             ],
             dtype=float,
         )
+        best = -1
         for f in features:
             x = np.array([[a[s].get(f, 0) for a in full] for s in names], dtype=float)
             detected = int((x > 0).any(axis=0).sum())
             for outcome, values in (("composition", x / depths), ("counts", x)):
-                yield dict(
+                row = dict(
                     dataset=d,
                     outcome=outcome,
                     feature=f,
@@ -90,6 +91,74 @@ def sources(design, status, matrices, blocks, depth_only):
                     detected_runs=detected,
                     main_runs=len(full),
                 )
+
+                yield row
+                if (
+                    examples is not None
+                    and outcome == "composition"
+                    and depends(row)
+                    and row["mean"] > best
+                ):
+                    best = row["mean"]
+                    leader = f
+                    means = sw @ values
+        if best >= 0:
+            by = defaultdict(list)
+            for r, value in zip(runs, means):
+                by[r.get("workflow") or "All pipelines"].append(value)
+            examples.extend(
+                dict(
+                    dataset=d,
+                    feature=leader,
+                    workflow=w,
+                    relative_abundance=float(np.mean(v)),
+                )
+                for w, v in by.items()
+            )
+
+
+def depends(row):
+    processing = row["shared_shift"] + row["uneven_shift"]
+    sample = row["sample_variance"]
+    return processing > 0 and (
+        processing >= sample or isclose(processing, sample, rel_tol=1e-12)
+    )
+
+
+def overview(rows, missing=(), clustered=False):
+    by = defaultdict(list)
+    absent = defaultdict(set)
+    for r in rows:
+        if r["outcome"] == "composition":
+            by[r["dataset"]].append(r)
+    for r in missing:
+        absent[r["dataset"], r["feature"]].add(r["status"] == "not found")
+
+    def share(items):
+        value = 100 * fsum(r["mean"] for r in items)
+        return f"{value:.2g}" if 0 < value < 0.1 else f"{value:.1f}".removesuffix(".0")
+
+    for d, items in by.items():
+        stable = [r for r in items if r["detected_runs"] == r["main_runs"]]
+        affected = [r for r in items if depends(r)]
+        gaps = [r["feature"] for r in affected if r["detected_runs"] < r["main_runs"]]
+        text = (
+            f"{len(stable)} of {len(items)} taxa were found by every pipeline. "
+            f"They hold {share(stable)}% of reads. "
+            f"{len(affected)} {'taxon' if len(affected) == 1 else 'taxa'} ({share(affected)}% of reads) "
+            f"{'depends' if len(affected) == 1 else 'depend'} on the pipeline at least as much as on the sample."
+        )
+        if clustered:
+            text += f" Of these, {len(gaps)} clusters were absent from at least one pipeline."
+        elif all((d, f) in absent for f in gaps):
+            merged = sum(True not in absent[d, f] for f in gaps)
+            text += (
+                f" Of these, {merged} were merged wherever missing and "
+                f"{len(gaps) - merged} were not found in at least one pipeline."
+            )
+        else:
+            text += f" Of these, {len(gaps)} were missed by at least one pipeline. Merging could not be assessed."
+        yield dict(dataset=d, headline=text)
 
 
 def headlines(rows):
@@ -99,14 +168,7 @@ def headlines(rows):
             by[row["dataset"]].append(row)
     result = {}
     for d, items in by.items():
-        counted = []
-        for r in items:
-            processing = r["shared_shift"] + r["uneven_shift"]
-            sample = r["sample_variance"]
-            if processing > 0 and (
-                processing >= sample or isclose(processing, sample, rel_tol=1e-12)
-            ):
-                counted.append(r)
+        counted = [r for r in items if depends(r)]
         every = sum(r["detected_runs"] == r["main_runs"] for r in counted)
         missed = len(counted) - every
         percent = 100 * fsum(r["mean"] for r in counted)

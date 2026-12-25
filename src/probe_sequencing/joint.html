@@ -8,28 +8,36 @@ input{padding:9px;border:1px solid #a4b6c0;border-radius:7px;font-size:16px;max-
 main{max-width:1020px;margin:16px auto 42px}section,details{margin:10px 0;padding:16px 20px}
 .controls{display:flex;flex-wrap:wrap;gap:8px 16px;margin-bottom:14px}.controls label{margin:0}
 #evidence{font-size:18px;color:#075f58;font-weight:600}#action{margin:4px 0}#scope{margin:8px 0 0}
-h1{margin:0}#overview{margin:0;max-height:none}#overview .track{min-width:65px;flex:1;height:10px}
-#overview td,#overview th{white-space:normal;overflow-wrap:anywhere;padding:7px 10px}
+h1{margin:0}#overview{margin:0;max-height:none}.compare .track{min-width:55px;flex:1;height:10px}
+.compare td,.compare th{white-space:normal;overflow-wrap:anywhere;padding:7px 10px}
 #overview td:nth-child(3){width:31%;font-weight:650}.share{display:flex;align-items:center;gap:10px}.share span{min-width:54px;text-align:right}
 #details>summary{color:#00665f}#details[open]>summary{margin-bottom:14px}#checks{font-weight:400;margin-left:8px}
 #selection{margin-bottom:0}#explorer label{vertical-align:top}#feature{max-width:min(440px,74vw)}
-@media(max-width:650px){section,details{padding:12px}.intro select{max-width:77vw}#overview .track{display:none}#overview td:nth-child(3){width:auto}#overview :is(td,th){padding:6px 3px;font-size:12px}.share span{text-align:left;min-width:0}#overview td:last-child{width:32%}#overview td>.track{display:flex;min-width:40px}#evidence{font-size:16px}#details>section,#details>details{padding:9px}}
+@media(max-width:650px){section,details{padding:12px}.intro select{max-width:77vw}#overview td:nth-child(3){width:auto}#overview :is(td,th){padding:6px 3px;font-size:12px}.share span{text-align:left;min-width:0}#overview td:last-child{width:32%}#overview td>.track{display:flex;min-width:40px}#evidence{font-size:16px}#details>section,#details>details{padding:9px}}
 .compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}.compare>div{min-width:0}.compare h3{margin-top:0;color:#00665f}.compare:has(>[hidden]){grid-template-columns:1fr}
 @media(max-width:800px){.compare{grid-template-columns:1fr}}
+.track{position:relative}.luck{position:absolute;top:0;bottom:0;width:3px;background:#132d40;box-shadow:0 0 0 1px white}
+#example{background:#00665f;color:white;padding:9px 14px;border:0;border-radius:8px;cursor:pointer;font:inherit}
+#taxonSummary .compare p{margin-top:0}#taxonSummary h2{margin-bottom:12px}
 </style>
 <header id="head"></header>
 <main>
 <section class="intro">
 <div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label><label id="workflowLabel" style="display:none">Breakdown<select id="workflow"></select></label></div>
 <p id="study"></p>
-<p id="sources" class="kicker" style="text-transform:none;font-size:16px"></p>
+
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
-<p class="small" id="sourceNote"></p>
+
 <p id="scope" class="small"></p></section>
 <section class="overview"><div class="compare"><div><h3 id="exactTitle" hidden>Exact sequences</h3><div id="overview" class="wrap"></div></div>
-<div id="mergedPanel" hidden><h3>Similar sequences merged (97%)</h3><div id="mergedOverview" class="wrap"></div><p id="mergedHeadline"></p></div></div>
+<div id="mergedPanel" hidden><h3>Similar sequences merged (97%)</h3><div id="mergedOverview" class="wrap"></div></div></div>
+<p id="luckNote" class="small"></p>
 <p id="mergeNote" class="small" hidden>Merging can hide real differences between close relatives. “Merged into” means another member of the same cluster was present in that pipeline. It does not establish where individual reads went. See merged_missing.tsv for missing sequences when present.</p></section>
 <details id="randomCheck" hidden><summary>Random split check</summary><p id="randomNote"></p><div class="wrap" id="randomTable"></div></details>
+<section id="taxonSummary" hidden><h2>Relative abundance of each taxon</h2>
+<div class="compare"><div><h3 id="taxonTitle" hidden>Exact sequences</h3><p id="sources"></p></div>
+<div id="clusterSummary" hidden><h3>Similar sequences merged (97%)</h3><p id="mergedHeadline"></p></div></div>
+<button id="example" hidden>Show me an example</button><p class="small" id="sourceNote"></p></section>
 <section id="explorer"><h2>Follow a taxon or feature</h2>
 <label>Search<input id="search" type="search" placeholder="Name or sequence ID"></label>
 <label>Feature<select id="feature"></select></label>
@@ -74,7 +82,10 @@ function panel(title,desc,key,rows,open=false){
  $("panels").append(box)
 }
 function taxonPage(d,pick){
+ const example=pick("example_abundance");
  const entries=new Map(p.taxa?.[d]||[]), list=$("feature"), search=$("search");
+ $("example").hidden=!entries.has(example[0]?.feature);
+ $("example").onclick=()=>{search.value="";filter();list.value=example[0].feature;display();$("explorer").scrollIntoView()};
  $("explorer").hidden=!entries.size;
  if(!entries.size)return;
  const options=pick("pipeline_options"),byRun=new Map();
@@ -97,6 +108,11 @@ function taxonPage(d,pick){
    const link=el("a","Link to this feature");link.href="#"+route;
    const box=$("profile");
    box.append(el("h3",f),link,el("p","Detected in "+found+" of "+total+" pipelines. Counts ranged from "+decimal(lo)+" to "+decimal(hi)+"."+(report.settings.case?" Significant in "+hits+" of "+total+" finished runs.":"")));
+   if(example[0]?.feature===f){
+     box.append(el("h3","Mean relative abundance by workflow"),el("p","This is the most abundant taxon whose relative abundance depends at least as much on processing as on the sample."));
+     const wrap=el("div");box.append(wrap);
+     table(wrap,["Workflow","Relative abundance"],example.map(r=>[r.workflow,Number((100*r.relative_abundance).toPrecision(4))+"%"]));
+   }
    const src=pick("sources").filter(r=>r.feature===f);
    if(src.length){
      box.append(el("h3","Processing compared with differences between samples"));
@@ -236,7 +252,14 @@ function describe(row,m,pick,findingOptions){
 }
 function bar(row){
  const track=el("div");track.className="track "+row.component;const fill=el("i");
- fill.style.width=(row.share_pct||0)+"%";track.append(fill);return track
+ fill.style.width=(row.share_pct||0)+"%";track.append(fill);
+ if(Number.isFinite(row.noise_pct_of_total)){
+   const mark=el("b");mark.className="luck";
+   mark.style.left="clamp(0px, "+row.noise_pct_of_total+"% - 1px, 100% - 3px)";
+   mark.title="Size of luck alone · "+pct(row.noise_pct_of_total);
+   track.append(mark);
+ }
+ return track
 }
 const settingName=k=>({max_ee:"Expected-error limit",min_overlap:"Minimum overlap",max_diffs:"Mismatch limit",pool:"Pooling",minsize:"Minimum abundance",identity:"Clustering identity",alpha:"UNOISE alpha",singletons:"Singleton handling",truncation:"Truncation length",chimera:"Chimera removal"}[k]||nice(k));
 function workflowView(d,pick,reset){
@@ -254,48 +277,53 @@ function workflowView(d,pick,reset){
  const max=size.sort((a,b)=>m==="composition"?b.composition_moved_pct-a.composition_moved_pct:b.mean_absolute_count_sum-a.mean_absolute_count_sum)[0];
  const depth=report.summary.studies?.[d]?.depth;
  const readScale=x=>decimal(x)+(depth?" reads against about "+Math.round(depth).toLocaleString("en-US")+" assigned reads per sample":" reads per sample");
- let lead="The planned comparison is unavailable.";
- if(scope.length){
-   if(!scope[0].total)lead="No variation in "+outcomes[m]+" for this selection.";
-   else if(w==="All"){
-     const first=scope[0],second=scope[1],format=x=>Number(x.toFixed(1))+"%";
-     const a=format(first.share_pct),b=format(second.share_pct);
-     const comparison=a===b?"Settings and workflow contribute about equally":first.source==="Within workflows"?"Settings matter more than the workflow here":"Workflow matters more than settings here";
-     lead=comparison+" ("+a+" vs "+b+").";
-   }else lead=w+" · "+settingName(scope[0].source)+" accounts for "+pct(scope[0].share_pct)+" of variation within this workflow.";
+ const label=outcomes[m]||"Outcome", subject=label.replace(/^[A-Z](?![A-Z])/,c=>c.toLowerCase());
+ function headline(selection){
+   const first=selection[0];
+   if(!first)return "No comparison available for "+subject+".";
+   if(!first.total)return "No variation in "+subject+" for this selection.";
+   if(w==="All"){
+     const between=Math.round(selection.find(r=>r.source==="Between workflows").share_pct);
+     return "Of the differences in "+subject+" between pipelines, "+between+"% come from which workflow you pick and "+(100-between)+"% from its settings.";
+   }
+   if(first.source==="Unresolved")return w+" · For "+subject+", the surviving runs cannot separate the settings.";
+   if(first.source==="Residual")return w+" · "+pct(first.share_pct)+" of variation in "+subject+" remains unexplained by individual settings.";
+   return w+" · "+settingName(first.source)+" accounts for "+pct(first.share_pct)+" of variation in "+subject+".";
  }
- $("lead").textContent=lead;
- $("evidence").textContent=!scope.length?"Review failed or empty samples in Details.":w==="All"&&max&&["counts","composition"].includes(m)?max.workflow_a+" vs "+max.workflow_b+" — "+(m==="composition"?pct(max.composition_moved_pct)+" of mean relative abundance redistributed.":"absolute differences in mean counts sum to "+readScale(max.mean_absolute_count_sum)+"."):"";
- $("action").textContent=w==="All"?"Select a workflow to examine its own settings. Each workflow receives equal weight.":"Shares use this workflow’s variance. Check matched changes and the surviving settings in Details.";
+ $("lead").textContent=headline(scope);
+ $("evidence").textContent=w==="All"&&max&&["counts","composition"].includes(m)?max.workflow_a+" vs "+max.workflow_b+" — "+(m==="composition"?pct(max.composition_moved_pct)+" of mean relative abundance redistributed.":"absolute differences in mean feature counts sum to "+readScale(max.mean_absolute_count_sum)+"."):"";
+ $("action").textContent=w==="All"?"For "+subject+", each workflow receives equal weight.":"Shares for "+subject+" use the variation within "+w+".";
  const omissions=pick("workflow_omissions").filter(r=>r.outcome===m&&(w==="All"||r.workflow===w));
- const flips=omissions.filter(r=>r.changed&&!r.leader_fixed);
- if(flips.length)$("action").textContent="The leading setting changes when an option is omitted. Check Details before choosing.";
- if(scope[0]?.source==="Unresolved")$("lead").textContent=w+" · The surviving runs cannot separate these settings.";
- if(scope[0]?.source==="Residual"&&scope[0].total)$("lead").textContent=w+" · "+pct(scope[0].share_pct)+" of variation remains unexplained by individual settings.";
- if(excluded.length)$("action").textContent="Shares use finished main runs only — "+excluded.map(r=>r.workflow+" ("+r.finished+"/"+r.planned+" finished)").join(", ")+". See affected samples in Details.";
+ if(omissions.some(r=>r.changed&&!r.leader_fixed))$("action").textContent+=" The leading setting for "+subject+" changes when an option is omitted.";
+ if(excluded.length)$("action").textContent+=" Shares for "+subject+" use finished main runs only — "+excluded.map(r=>r.workflow+" ("+r.finished+"/"+r.planned+" finished)").join(", ")+".";
  $("scope").textContent=main.length+" main runs · "+runs.filter(r=>r.role.startsWith("half")).length+" split controls · "+runs.filter(r=>r.role==="stress").length+" stress run"+(runs.filter(r=>r.role==="stress").length===1?"":"s")+" excluded · "+runs.filter(r=>r.status!=="finished").length+" failed or empty runs"+(grid?" · "+grid.samples+" samples":"");
  $("overview").hidden=!scope.length;
- if(scope.length&&scope.some(r=>r.noise_pct_of_total===""))$("sourceNote").textContent+=" Chance estimates need usable split controls and nonzero variation.";
+ $("luckNote").textContent="For "+subject+", the dark mark shows the size of luck alone from split reads."+
+   (["detection","richness","zeros"].includes(m)?" For "+subject+", this estimate comes from half the reads and is probably too high.":"")+
+   (scope.some(r=>r.noise_pct_of_total==="")?" For "+subject+", unavailable estimates need usable split controls and nonzero variation.":"");
  const unit={counts:" reads (sum)",composition:"% moved",richness:" features",zeros:" zeros",detection:" features",depth:" reads",findings:" calls"}[m];
  const magnitude=r=>r.mean_change===""?"—":decimal(r.mean_change)+(r.mean_change===1?unit.replace(/s\b/,""):unit);
  function drawShares(node,selection){
- if(!selection.length){node.textContent="No estimate for this outcome.";return}
- table(node,["Source","Share","Expected from chance",...(w==="All"?[]:["Mean change"])],selection.map(r=>{
+ if(!selection.length){node.textContent="No estimate for "+subject+".";return}
+ table(node,["Source","Share","Size of luck alone",...(w==="All"?[]:["Mean change"])],selection.map(r=>{
    const share=el("div");share.className="share";share.append(bar(r),el("span",pct(r.share_pct)));
-   return [settingName(r.source),share,r.noise_pct_of_total===""?"Unavailable":decimal(r.noise_pct_of_total)+" pp",...(w==="All"?[]:[magnitude(r)])]
+   return [settingName(r.source),share,r.noise_pct_of_total===""?"Unavailable":pct(r.noise_pct_of_total),...(w==="All"?[]:[magnitude(r)])]
  }));
+ if(node.id==="mergedOverview")node.prepend(el("p",headline(selection)));
+ const small=selection.filter(r=>r.share_pct!==""&&Number.isFinite(r.noise_pct_of_total)&&Math.round(10*r.share_pct)<=Math.round(10*r.noise_pct_of_total));
+ if(small.length)node.append(el("p","For "+subject+", these shares are no larger than luck alone at the precision shown — "+small.map(r=>settingName(r.source)).join(", ")+"."));
  }
  drawShares($("overview"),scope);
  const merged=pick("merged_workflow_shares"),hasMerged=merged.length>0;
  for(const id of ["exactTitle","mergedPanel","mergeNote"])$(id).hidden=!hasMerged;
  if(hasMerged){
    drawShares($("mergedOverview"),merged.filter(r=>r.outcome===m&&r.workflow===w).sort((a,b)=>b.variance-a.variance));
-   $("mergedHeadline").textContent=pick("merged_headlines")[0]?.headline||"";
+
  }
- if(w!=="All"&&scope.length&&scope[0].mean_change!=="")$("evidence").textContent="Matched settings differed by "+(["counts","depth"].includes(m)?readScale(scope[0].mean_change):magnitude(scope[0]))+" on average.";
+ if(w!=="All"&&scope.length&&scope[0].mean_change!=="")$("evidence").textContent="For "+subject+", matched settings differed by "+(["counts","depth"].includes(m)?readScale(scope[0].mean_change):magnitude(scope[0]))+" on average.";
  if(genus)$("scope").textContent+=" · "+decimal(main.reduce((a,r)=>a+r.unclassified,0))+" unclassified reads across main runs";
  $("workflowInfo").hidden=false;
- $("workflowInfo").textContent="Expected from chance shows split-read noise in percentage points of total variation. A dash means unavailable. Matched changes average pairs differing only at the named setting. Shares describe finished runs. On uneven grids the residual includes unresolved interactions. Unresolved means the settings cannot be separated. Count distances sum absolute differences across features. Composition distances use half the sum of absolute differences in proportions. Both compare workflow means within each sample. See workflow_shares.tsv for the complete breakdown.";
+ $("workflowInfo").textContent="Size of luck alone is split-read variation divided by total variation. The mark stops at 100%. This comparison is descriptive. A dash means unavailable. Matched changes average pairs differing only at the named setting. Shares describe finished runs. On uneven grids the residual includes unresolved interactions. Unresolved means the settings cannot be separated. Count distances sum absolute differences across features. Composition distances use half the sum of absolute differences in proportions. Both compare workflow means within each sample. See workflow_shares.tsv for the complete breakdown.";
  $("partition").parentElement.querySelector("h2").textContent="What was compared?";
  $("workflowInfo").previousElementSibling.hidden=true;
  $("partition").hidden=true;$("detection").hidden=true;
@@ -316,7 +344,7 @@ function workflowView(d,pick,reset){
  if(report.settings.case){
    const finished=main.filter(r=>r.status==="finished").length;
    const coverage=finished+(finished===1?" finished run":" finished runs")+" · "+main.filter(r=>r.status==="failed").length+" failed · "+main.filter(r=>r.status==="empty").length+" empty";
-   $("evidence").textContent+=" "+(finished<2?"At least two finished main runs are needed to assess stability.":stable.length+(stable.length===1?" feature":" features")+" retained direction and significance across all finished main runs.")+" "+coverage+".";
+   if(m==="findings")$("evidence").textContent+=" For ALDEx3 findings, "+(finished<2?"At least two finished main runs are needed to assess stability.":stable.length+(stable.length===1?" feature":" features")+" retained direction and significance across all finished main runs.")+" "+coverage+".";
    panel("Which findings survived every finished main run?","Consistent direction and BH-adjusted p below 0.05 in all "+finished+" finished runs.","conclusions",stable.map(findingSummary),true);
    panel("What happened to other findings?","Nondetection means no assigned counts in a finished run. Unavailable means a detected feature lacked a usable test.","conclusions",pick("conclusions").filter(r=>r.conclusion!=="Direction and BH significance retained").map(findingSummary));
    panel("ALDEx3 tests","Skipped tests remain unavailable.","conclusion_runs",pick("conclusion_runs"))
@@ -349,7 +377,10 @@ function render(reset){
  }
  $("study").textContent=report.summary.studies?.[d]?.text||"No finished main runs for this dataset.";
  $("sourceNote").textContent=report.summary.taxon_headlines?.[d]?"Read share sums weighted mean relative abundances across finished main pipelines. Sampled counts also vary with sampling depth. See taxon_sources.tsv for all taxa. Ratios are undefined when sample variance is zero.":"";
- $("sources").textContent=report.summary.taxon_headlines?.[d]||"";
+ $("sources").textContent=pick("taxon_overview")[0]?.headline||"";
+ $("taxonSummary").hidden=!$("sources").textContent;
+ $("mergedHeadline").textContent=pick("merged_headlines")[0]?.headline||"";
+ $("taxonTitle").hidden=$("clusterSummary").hidden=!$("mergedHeadline").textContent;
  if(report.settings.workflows){$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
  const grid=pick("grid")[0],summary=pick("joint_summary");
  if(reset)$("metric").replaceChildren(...summary.map(r=>new Option(outcomes[r.outcome],r.outcome)));

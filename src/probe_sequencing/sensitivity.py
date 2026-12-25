@@ -921,7 +921,9 @@ def sensitivity(
             ) from exc
         env["numpy"] = np.__version__
         if workflows and shutil.which("vsearch") and "vsearch_sha256" not in env:
-            env["resolution_vsearch_sha256"] = reads.fingerprint(shutil.which("vsearch"))
+            env["resolution_vsearch_sha256"] = reads.fingerprint(
+                shutil.which("vsearch")
+            )
     if case or null_splits:
         from . import aldex
 
@@ -1098,8 +1100,16 @@ def sensitivity(
         )
         from . import study
 
+        sections["example_abundance"] = []
         sections["taxon_sources"] = list(
-            study.sources(design, status, matrices, blocks, depth_only)
+            study.sources(
+                design,
+                status,
+                matrices,
+                blocks,
+                depth_only,
+                sections["example_abundance"],
+            )
         )
         sections.update(extra_tables)
         sections["study_groups"] = [
