@@ -692,6 +692,10 @@ def sensitivity(
     workflows=False,
     amplicon_length=None,
     plan_only=False,
+    baseline_only=False,
+    swarm=False,
+    mothur=False,
+    deblur=False,
     no_workflow_splits=False,
     verified_genus=None,
 ):
@@ -761,6 +765,10 @@ def sensitivity(
         workflows = workflows or "workflow" in next(
             records(folder, "design.tsv", "run"), {}
         )
+    if (swarm or mothur or deblur) and (not workflows or precomputed):
+        raise ValueError(
+            "Select additional tools only with --workflows and FASTQ inputs"
+        )
     if workflows:
         from . import workflows as wf
 
@@ -783,24 +791,28 @@ def sensitivity(
             raise ValueError(
                 "Workflow mode uses complete amplicon grids and full libraries. Omit pilot, subsampling and refit flags."
             )
-        if precomputed and (plan_only or amplicon_length):
+        if precomputed and (plan_only or amplicon_length or baseline_only):
             raise ValueError(
                 "Plan and overlap options apply only to workflow FASTQ inputs"
             )
-        if not precomputed and not (vsearch or dada2):
+        if not precomputed and not (vsearch or dada2 or swarm or mothur or deblur):
             vsearch = dada2 = True
         joint = True
         opts.update(
             workflows=True,
             joint=True,
             plan_only=plan_only,
-            no_workflow_splits=no_workflow_splits,
+            baseline_only=baseline_only,
+            swarm=swarm,
+            mothur=mothur,
+            deblur=deblur,
+            no_workflow_splits=no_workflow_splits or baseline_only,
             amplicon_length=amplicon_length,
             vsearch=vsearch,
             dada2=dada2,
             reads_per_sample=None,
         )
-    elif amplicon_length or plan_only or no_workflow_splits:
+    elif amplicon_length or plan_only or no_workflow_splits or baseline_only:
         raise ValueError("Use --workflows with --amplicon-length or --plan-only")
     if precomputed and (steps or vsearch or dada2):
         raise ValueError("Use the supplied design without FASTQ options")
@@ -818,7 +830,15 @@ def sensitivity(
     inventory = []
     extra_tables = {}
     if workflows and not precomputed:
-        libs, design, levels, quality = wf.plan(folder, opts, inventory)
+        from tempfile import TemporaryDirectory
+
+        from . import preparation
+
+        scratch = TemporaryDirectory() if (folder / "primers.tsv").exists() else None
+        libs = (
+            preparation.trim(folder, Path(scratch.name), threads) if scratch else None
+        )
+        libs, design, levels, quality = wf.plan(folder, opts, inventory, libs)
         from .joint import normalize
 
         normalize(design, folder)
@@ -837,13 +857,14 @@ def sensitivity(
                         sampling=inventory,
                     ),
                     [
-                        "No pipeline was executed. Review quality and overlap. Copy workflows.tsv to the input directory to freeze the levels."
+                        "Review quality and overlap. Primer trimming runs before planning when primers.tsv is present. Only a full plan freezes all levels."
                     ],
                     opts,
                 )
     env = runtime(
         {
             **opts,
+            "vsearch": vsearch or swarm or mothur,
             "dada2": dada2
             or bool(
                 workflows
@@ -851,6 +872,12 @@ def sensitivity(
             ),
         }
     )
+    if swarm or mothur or deblur:
+        from . import extra_workflows
+
+        env.update(extra_workflows.versions(opts))
+    if workflows and not precomputed and scratch:
+        env["cutadapt"] = preparation.tool_version("cutadapt")
     if joint:
         try:
             import numpy as np
@@ -885,8 +912,10 @@ def sensitivity(
             tables.write_rows(root / "planned.tsv", design)
             tables.write_rows(root / "workflows.tsv", levels)
             matrices, tracking, mappings, errors = wf.execute(
-                libs, design, opts, inventory, traces
+                libs, design, {**opts, "study_folder": folder}, inventory, traces
             )
+            if scratch:
+                scratch.cleanup()
             if matrices:
                 tables.write_rows(root / "native_counts.tsv", long_rows(matrices))
             truth = {}
@@ -899,6 +928,13 @@ def sensitivity(
             if r["feature"] in profile:
                 raise ValueError("Duplicate truth coordinate")
             profile[r["feature"]] = number(r["count"])
+        if workflows:
+            from . import diagnostics
+
+            native_hashes = {
+                r["run"]: r["sha256"]
+                for r in diagnostics.fingerprints(design, matrices)
+            }
         align = set()
         if precomputed:
             if not (folder / "counts.tsv").is_file():
@@ -1078,6 +1114,20 @@ def sensitivity(
             sections.update(extra)
         if export_run:
             export_matrix(root, export_run, matrices)
+        if workflows:
+            sections["count_hashes"] = [
+                dict(
+                    r,
+                    native_sha256=""
+                    if precomputed and (folder / "feature_map.tsv").is_file()
+                    else native_hashes[r["run"]],
+                )
+                for r in diagnostics.fingerprints(design, matrices)
+            ]
+            if (root / "native_counts.tsv").exists():
+                sections["mock_accuracy"] = diagnostics.mock_checks(
+                    folder, root, design
+                )
         if samples:
             sections["counts"] = long_rows(matrices)
         sections["effects"] = result["step_impact"]
