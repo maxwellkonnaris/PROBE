@@ -1066,6 +1066,9 @@ def sensitivity(
             truth_comparison=accuracy,
             **result,
         )
+        from . import study
+
+        sections["taxon_sources"] = list(study.sources(design, status, matrices, blocks, depth_only))
         sections.update(extra_tables)
         if case:
             from . import stability
@@ -1163,6 +1166,7 @@ def sensitivity(
         with tables.output(root / "run.lock.json") as f:
             json.dump(lock, f, indent=2, allow_nan=False)
         summary = dict(
+            taxon_headlines=study.headlines(sections["taxon_sources"]),
             runs=len(design),
             failed=sum(x["status"] == "failed" for x in status),
             empty=sum(x["status"] == "empty" for x in status),

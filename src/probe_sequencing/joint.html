@@ -19,6 +19,7 @@ h1{margin:0}#overview{margin:0;max-height:none}#overview .track{min-width:65px;f
 <main>
 <section class="intro">
 <div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label><label id="workflowLabel" style="display:none">Breakdown<select id="workflow"></select></label></div>
+<p id="sources" class="kicker" style="text-transform:none;font-size:16px"></p>
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
 <p id="scope" class="small"></p></section>
 <section class="overview"><div id="overview" class="wrap"></div></section>
@@ -295,6 +296,7 @@ function workflowView(d,pick,reset){
 }
 function render(reset){
  const d=$("dataset").value, pick=k=>(p[k]||[]).filter(r=>r.dataset===d);
+ $("sources").textContent=report.summary.taxon_headlines[d]||"";
  if(report.settings.workflows){$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
  const grid=pick("grid")[0],summary=pick("joint_summary");
  if(reset)$("metric").replaceChildren(...summary.map(r=>new Option(outcomes[r.outcome],r.outcome)));

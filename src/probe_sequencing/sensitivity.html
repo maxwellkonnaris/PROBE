@@ -481,6 +481,7 @@
         <b><i class="swatch across"></i>Across methods</b><b><i class="swatch within"></i>Within methods</b
         ><b><i class="swatch" style="background: #c15c1c"></i>Mean noise marker</b>
       </div>
+      <p id="sources"></p>
       <p id="headline"></p>
       <div id="chart"></div>
       <p id="hint"></p>
@@ -1024,6 +1025,7 @@
         stage = $("stage").value,
         dataset = $("dataset").value,
         noise = $("noise").value;
+      $("sources").textContent=s.taxon_headlines[dataset]||"";
       const region=p.regions[dataset];
       $("sampling").hidden=!p.sampling.length&&!region;
       $("region").hidden=!region;

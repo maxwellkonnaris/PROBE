@@ -1009,9 +1009,12 @@ def genus_comparison(
         i: ([taxonomy.get(f, "Unassigned") if f != "Lost" else f for f in labels], a)
         for i, (labels, a) in traces.items()
     }
+    from . import study
+
     result, warnings = compare(
         folder, design, matrices, blocks, opts, inputs, set(), mapped
     )
+    result["taxon_sources"] = list(study.sources(design, status, matrices, blocks, set()))
     for k in ("pipeline_effects", "conclusions", "conclusion_runs"):
         if k in inputs:
             result[k] = inputs[k]
