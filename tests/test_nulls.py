@@ -128,3 +128,77 @@ def test_live_aldex_planted_and_identical():
         dict(seed=42, da_draws=128, gamma=0.5, null_splits=1),
     )
     assert [r["percent"] for r in results["null_splits"]] == [100, 0]
+
+
+def test_parallel_split_order_and_partial_reuse(monkeypatch, capsys):
+    from threading import Barrier, get_ident
+
+    barrier = Barrier(2)
+    threads = set()
+    calls = []
+
+    def fit(features, names, values, labels, *args):
+        if get_ident() not in threads:
+            threads.add(get_ident())
+            barrier.wait(timeout=10)
+        calls.append((names, labels))
+        return (
+            [dict(mean_log2_effect=1, p_adj_bh=0.01 if max(values[0]) > 10 else 1)],
+            {},
+            [],
+        )
+
+    monkeypatch.setattr(aldex, "compare", fit)
+    runs = [dict(run=i, dataset="d", role="choice") for i in range(3)]
+    status = [dict(run=i, status="finished") for i in range(3)]
+    matrices = {
+        i: {
+            "final": {
+                s: {"a": 11 if i == 1 and s == 0 else 10, "b": 25} for s in range(5)
+            }
+        }
+        for i in range(3)
+    }
+    result = nulls.evaluate(
+        runs,
+        status,
+        matrices,
+        {},
+        [],
+        dict(null_splits=15, seed=40, da_draws=16, gamma=0.5, threads=2),
+    )
+    assert len(threads) == 2 and len(calls) == 27
+    assert [r["splits_with_a_finding"] for r in result["null_splits"]] == [0, 12, 0]
+    assert "Estimated total time" in capsys.readouterr().err
+    assert "0% does not show that a pipeline can detect real differences." in nulls.NOTE
+
+
+def test_live_session_matches_every_standalone_result(monkeypatch):
+    try:
+        aldex.runtime()
+    except ImportError:
+        pytest.skip("Optional ALDEx3 runtime unavailable")
+    plan = nulls.splits(list("abcdefghi"), {}, 3, 91)
+
+    def fit(labels):
+        names = list(labels)
+        data = [[100 + ord(s) * i for s in names] for i in range(8)]
+        data[0] = [100000 if plan[0].get(s) == "A" else 1 for s in names]
+        return aldex.compare(
+            list("abcdefgh"), names, data, labels, "A", "B", None, 64, 0.25, 91
+        )[0]
+
+    expected = [fit(labels) for labels in plan]
+    assert any(r["p_adj_bh"] < 0.05 for r in expected[0])
+    processes = []
+    popen = nulls.subprocess.Popen
+
+    def track(*args, **kwargs):
+        processes.append(args[0])
+        return popen(*args, **kwargs)
+
+    monkeypatch.setattr(nulls.subprocess, "Popen", track)
+    with nulls.session():
+        assert [fit(labels) for labels in plan] == expected
+    assert len(processes) == 1
+    assert aldex.split_runner.get() is None

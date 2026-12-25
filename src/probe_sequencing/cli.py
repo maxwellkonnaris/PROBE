@@ -55,7 +55,7 @@ def register(cmd):
             "--threads",
             type=positive,
             default=1,
-            help="Worker threads (default: 1)",
+            help="Worker threads, also the maximum concurrent R sessions for random splits (default: 1)",
         )
 
     c = cmd(

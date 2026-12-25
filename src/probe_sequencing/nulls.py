@@ -2,15 +2,23 @@
 
 import hashlib
 import math
+import os
 import random
+import subprocess
 import sys
+import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
+from importlib.resources import as_file
+from threading import Lock
 
 from . import aldex, pipelines, reports, spread, study, tables, tools
 
 NOTE = (
     "Random labels introduce no real group difference. Under a calibrated complete null, "
     "at a 5% BH cutoff about 5% of splits or fewer should produce any finding. "
+    "0% does not show that a pipeline can detect real differences. "
     "Splits overlap, so this is a diagnostic, not an exact error rate. Percentages and means "
     "use successful tests only. A blank means no successful tests. Blocks constrain assignment, "
     "but the unpaired fit does not model within-block correlation."
@@ -85,6 +93,168 @@ def splits(samples, blocks, requested, seed):
     return result
 
 
+@contextmanager
+def session():
+    """Reuse a private R interpreter, preserving the ordinary bridge and TSV parser."""
+    with ExitStack() as stack:
+        proc = None
+
+        def fit(args, folder):
+            nonlocal proc
+            if proc is None:
+                script, bridge = (
+                    stack.enter_context(as_file(tools.asset(name))).resolve()
+                    for name in ("aldex_splits.R", "aldex_bridge.R")
+                )
+                env = os.environ.copy()
+                if getattr(sys, "frozen", False):
+                    env["LD_LIBRARY_PATH"] = env.get("LD_LIBRARY_PATH_ORIG", "")
+                proc = stack.enter_context(
+                    subprocess.Popen(
+                        ["Rscript", "--vanilla", str(script), *args, str(bridge)],
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        env=env,
+                    )
+                )
+            print(folder, file=proc.stdin, flush=True)
+            for line in proc.stdout:
+                if line.strip() == "PROBE_SPLIT_OK":
+                    return subprocess.CompletedProcess(proc.args, 0, stderr="")
+                if line.strip() == "PROBE_SPLIT_FAILED":
+                    # Preserve the standalone diagnostic on failed fits.
+                    return aldex.call(args, folder)
+            raise RuntimeError(
+                "The ALDEx3 split worker stopped before returning a result."
+            )
+
+        token = aldex.split_runner.set(fit)
+        try:
+            yield
+        finally:
+            aldex.split_runner.reset(token)
+            if proc is not None:
+                proc.stdin.close()
+
+
+def count_findings(features, names, values, assignment, options):
+    try:
+        results, _, _ = aldex.compare(
+            features,
+            names,
+            values,
+            assignment,
+            "A",
+            "B",
+            None,
+            options["da_draws"],
+            options["gamma"],
+            options["seed"],
+        )
+        valid = [
+            r["p_adj_bh"]
+            for r in results
+            if r["p_adj_bh"] != "" and r["mean_log2_effect"] != ""
+        ]
+        if not valid:
+            raise ValueError("No estimable tests")
+        return sum(p < 0.05 for p in valid), ""
+    except ValueError as exc:
+        return None, str(exc)[:300]
+
+
+def run_tests(rows, plan, matrices, options):
+    """Assign each distinct table and split to exactly one pipeline before parallel work."""
+    owners, jobs, keys = {}, defaultdict(list), defaultdict(list)
+    selected = sorted(set().union(*plan))
+    for row in rows:
+        run = row["run"]
+        data = matrices[run]["final"]
+        signatures = {}
+        for s in selected:
+            counts = sorted(
+                (f, v) for f, v in data[s].items() if v and f not in spread.RESERVED
+            )
+            if any(not float(v).is_integer() for _, v in counts):
+                raise ValueError("ALDEx3 requires observed integer counts")
+            signatures[s] = hashlib.sha256(repr(counts).encode()).digest()
+        for i, assignment in enumerate(plan):
+            digest = hashlib.sha256(
+                b"".join(signatures[s] for s in assignment)
+            ).digest()
+            key = i, digest
+            if key not in owners:
+                owners[key] = run
+                jobs[run].append(i)
+            keys[run].append((owners[key], i))
+
+    workers = min(options.get("threads", 1), len(jobs))
+    total = len(owners)
+    start = time.perf_counter()
+    lock = Lock()
+    completed = 0
+    pilot = min(total, 3)
+    warm = []
+
+    def worker(runs):
+        nonlocal completed
+        results = {}
+        with session():
+            for run in runs:
+                data = matrices[run]["final"]
+                previous = None
+                for i in jobs[run]:
+                    assignment = plan[i]
+                    names = list(assignment)
+                    before = time.perf_counter()
+                    if previous != names:
+                        previous = names
+                        features = sorted(
+                            {
+                                f
+                                for s in names
+                                for f, v in data[s].items()
+                                if v and f not in spread.RESERVED
+                            }
+                        )
+                        values = tuple(
+                            tuple(data[s].get(f, 0) for s in names) for f in features
+                        )
+                    results[run, i] = count_findings(
+                        features, names, values, assignment, options
+                    )
+                    with lock:
+                        if completed >= pilot:
+                            continue
+                        if len(results) > 1:
+                            warm.append(time.perf_counter() - before)
+                        completed += 1
+                        if completed == pilot:
+                            elapsed = time.perf_counter() - start
+                            rate = (
+                                sum(warm) / len(warm) / workers
+                                if warm
+                                else elapsed / completed
+                            )
+                            print(
+                                f"Estimated total time for split fits in this dataset: {elapsed + (total - completed) * rate:.1f} s "
+                                f"({completed} of {total} unique tests timed, {workers} worker{'s' if workers != 1 else ''}).",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+        return results
+
+    runs = list(jobs)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        batches = pool.map(worker, [runs[i::workers] for i in range(workers)])
+        fits = {key: value for batch in batches for key, value in batch.items()}
+    return {run: [fits[key] for key in order] for run, order in keys.items()}
+
+
 def evaluate(design, status, matrices, blocks, labels, options):
     requested, group = options["null_splits"], options.get("null_group")
     if bool(labels) != bool(group):
@@ -137,56 +307,11 @@ def evaluate(design, status, matrices, blocks, labels, options):
             out["null_assignments"].extend(
                 dict(dataset=d, split=i, sample=s, arm=a) for s, a in assignment.items()
             )
-        cache = {}
+        results = run_tests(rows, plan, matrices, options)
         for row in rows:
             run = row["run"]
-            data = matrices[run]["final"]
             hits = []
-            previous_names = None
-            for i, assignment in enumerate(plan, 1):
-                names = list(assignment)
-                if names != previous_names:
-                    previous_names = names
-                    features = sorted(
-                        {
-                            f
-                            for s in names
-                            for f, v in data[s].items()
-                            if v and f not in spread.RESERVED
-                        }
-                    )
-                    values = tuple(
-                        tuple(data[s].get(f, 0) for s in names) for f in features
-                    )
-                    if any(not float(v).is_integer() for col in values for v in col):
-                        raise ValueError("ALDEx3 requires observed integer counts")
-                    digest = hashlib.sha256(repr((features, values)).encode()).digest()
-                key = (i, digest)
-                if key not in cache:
-                    try:
-                        results, _, _ = aldex.compare(
-                            features,
-                            names,
-                            values,
-                            assignment,
-                            "A",
-                            "B",
-                            None,
-                            options["da_draws"],
-                            options["gamma"],
-                            options["seed"],
-                        )
-                        valid = [
-                            r["p_adj_bh"]
-                            for r in results
-                            if r["p_adj_bh"] != "" and r["mean_log2_effect"] != ""
-                        ]
-                        if not valid:
-                            raise ValueError("No estimable tests")
-                        cache[key] = sum(p < 0.05 for p in valid), ""
-                    except ValueError as exc:
-                        cache[key] = None, str(exc)[:300]
-                n, reason = cache[key]
+            for i, (n, reason) in enumerate(results[run], 1):
                 if n is not None:
                     hits.append(n)
                 else:
@@ -207,10 +332,12 @@ def evaluate(design, status, matrices, blocks, labels, options):
     return dict(out)
 
 
-def saved(root, output, requested, group):
+def saved(root, output, requested, group, threads=1):
     reports.verify(root)
     lock = pipelines.check_products(root)
-    opts = dict(lock["options"], null_splits=requested, null_group=group)
+    opts = dict(
+        lock["options"], null_splits=requested, null_group=group, threads=threads
+    )
     if "counts.tsv" not in lock["products"] or "run_status.tsv" not in lock["products"]:
         raise ValueError("This report has no saved final counts to test.")
     if opts.get("workflows") and "taxon_profiles.tsv" not in lock["products"]:

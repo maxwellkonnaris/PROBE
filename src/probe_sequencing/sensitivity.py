@@ -780,7 +780,7 @@ def sensitivity(
                 raise ValueError(
                     "Saved reports reuse the original analysis. Omit --case and --control for a standalone null check."
                 )
-            return nulls.saved(folder, output, null_splits, null_group)
+            return nulls.saved(folder, output, null_splits, null_group, threads)
         if bool(folder and (folder / "groups.tsv").exists()) != bool(null_group):
             raise ValueError(
                 "Supply --null-group NAME exactly when groups.tsv is present."

@@ -7,10 +7,13 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from contextvars import ContextVar
 from importlib.resources import as_file, files
 from pathlib import Path
 
 from . import tables
+
+split_runner = ContextVar("split_runner", default=None)
 
 
 def call(args, folder=None):
@@ -82,7 +85,8 @@ def compare(features, samples, data, lookup, case, control, pairs, draws, gamma,
                 for k, s in zip(ids, samples)
             ),
         )
-        proc = call([str(seed), str(draws), str(gamma), design], root)
+        runner = split_runner.get() or call
+        proc = runner([str(seed), str(draws), str(gamma), design], root)
         details = dict(
             line.split("\t", 1)
             for line in (root / "runtime.tsv").read_text(encoding="utf8").splitlines()
