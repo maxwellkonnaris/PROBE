@@ -14,6 +14,8 @@ h1{margin:0}#overview{margin:0;max-height:none}#overview .track{min-width:65px;f
 #details>summary{color:#00665f}#details[open]>summary{margin-bottom:14px}#checks{font-weight:400;margin-left:8px}
 #selection{margin-bottom:0}#explorer label{vertical-align:top}#feature{max-width:min(440px,74vw)}
 @media(max-width:650px){section,details{padding:12px}.intro select{max-width:77vw}#overview .track{display:none}#overview td:nth-child(3){width:auto}#overview :is(td,th){padding:6px 3px;font-size:12px}.share span{text-align:left;min-width:0}#overview td:last-child{width:32%}#overview td>.track{display:flex;min-width:40px}#evidence{font-size:16px}#details>section,#details>details{padding:9px}}
+.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}.compare>div{min-width:0}.compare h3{margin-top:0;color:#00665f}.compare:has(>[hidden]){grid-template-columns:1fr}
+@media(max-width:800px){.compare{grid-template-columns:1fr}}
 </style>
 <header id="head"></header>
 <main>
@@ -24,7 +26,9 @@ h1{margin:0}#overview{margin:0;max-height:none}#overview .track{min-width:65px;f
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
 <p class="small" id="sourceNote"></p>
 <p id="scope" class="small"></p></section>
-<section class="overview"><div id="overview" class="wrap"></div></section>
+<section class="overview"><div class="compare"><div><h3 id="exactTitle" hidden>Exact sequences</h3><div id="overview" class="wrap"></div></div>
+<div id="mergedPanel" hidden><h3>Similar sequences merged (97%)</h3><div id="mergedOverview" class="wrap"></div><p id="mergedHeadline"></p></div></div>
+<p id="mergeNote" class="small" hidden>Merging can hide real differences between close relatives. “Merged into” means another member of the same cluster was present in that pipeline. It does not establish where individual reads went. See merged_missing.tsv for missing sequences when present.</p></section>
 <details id="randomCheck" hidden><summary>Random split check</summary><p id="randomNote"></p><div class="wrap" id="randomTable"></div></details>
 <section id="explorer"><h2>Follow a taxon or feature</h2>
 <label>Search<input id="search" type="search" placeholder="Name or sequence ID"></label>
@@ -103,6 +107,12 @@ function taxonPage(d,pick){
    if(!runs){
      box.append(el("p","Group-zero flags in "+flagged+" pipelines. See taxon_profiles.tsv for the full record."));
      return
+   }
+   const absent=pick("merged_missing").filter(r=>r.feature===f);
+   if(absent.length){
+     const wrap=el("div");wrap.className="wrap";
+     box.append(el("h3","When the exact sequence was absent"),wrap);
+     table(wrap,["Pipeline","Workflow","97% comparison"],absent.map(r=>[r.run,r.workflow,r.status]));
    }
    const flags=runs.filter(r=>r[2]==="significant"&&r[3]);
    const missing=runs.filter(r=>r[3]);
@@ -268,10 +278,20 @@ function workflowView(d,pick,reset){
  if(scope.length&&scope.some(r=>r.noise_pct_of_total===""))$("sourceNote").textContent+=" Chance estimates need usable split controls and nonzero variation.";
  const unit={counts:" reads (sum)",composition:"% moved",richness:" features",zeros:" zeros",detection:" features",depth:" reads",findings:" calls"}[m];
  const magnitude=r=>r.mean_change===""?"—":decimal(r.mean_change)+(r.mean_change===1?unit.replace(/s\b/,""):unit);
- table($("overview"),["Source","Share","Expected from chance",...(w==="All"?[]:["Mean change"])],scope.map(r=>{
+ function drawShares(node,selection){
+ if(!selection.length){node.textContent="No estimate for this outcome.";return}
+ table(node,["Source","Share","Expected from chance",...(w==="All"?[]:["Mean change"])],selection.map(r=>{
    const share=el("div");share.className="share";share.append(bar(r),el("span",pct(r.share_pct)));
    return [settingName(r.source),share,r.noise_pct_of_total===""?"Unavailable":decimal(r.noise_pct_of_total)+" pp",...(w==="All"?[]:[magnitude(r)])]
  }));
+ }
+ drawShares($("overview"),scope);
+ const merged=pick("merged_workflow_shares"),hasMerged=merged.length>0;
+ for(const id of ["exactTitle","mergedPanel","mergeNote"])$(id).hidden=!hasMerged;
+ if(hasMerged){
+   drawShares($("mergedOverview"),merged.filter(r=>r.outcome===m&&r.workflow===w).sort((a,b)=>b.variance-a.variance));
+   $("mergedHeadline").textContent=pick("merged_headlines")[0]?.headline||"";
+ }
  if(w!=="All"&&scope.length&&scope[0].mean_change!=="")$("evidence").textContent="Matched settings differed by "+(["counts","depth"].includes(m)?readScale(scope[0].mean_change):magnitude(scope[0]))+" on average.";
  if(genus)$("scope").textContent+=" · "+decimal(main.reduce((a,r)=>a+r.unclassified,0))+" unclassified reads across main runs";
  $("workflowInfo").hidden=false;

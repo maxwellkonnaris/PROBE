@@ -920,6 +920,8 @@ def sensitivity(
                 "Joint comparisons need NumPy. Install the probe-sequencing wheel with dependencies."
             ) from exc
         env["numpy"] = np.__version__
+        if workflows and shutil.which("vsearch") and "vsearch_sha256" not in env:
+            env["resolution_vsearch_sha256"] = reads.fingerprint(shutil.which("vsearch"))
     if case or null_splits:
         from . import aldex
 
@@ -1156,6 +1158,13 @@ def sensitivity(
                 extra, joint_warnings = wf.compare(
                     folder, design, matrices, blocks, opts, sections, depth_only, traces
                 )
+                from . import resolution
+
+                merged, notes = resolution.merged(
+                    folder, root, design, matrices, blocks, opts, sections, depth_only
+                )
+                extra.update(merged)
+                joint_warnings.extend(notes)
                 joint_warnings.extend(genus_warnings)
                 for key, vals in genus.items():
                     if key in sections:

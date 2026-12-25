@@ -1246,6 +1246,9 @@ def report(root, summary, opts, sections):
         )
         if name.startswith("shares_") or name in (
             "workflow_shares",
+            "merged_workflow_shares",
+            "merged_headlines",
+            "merged_grid",
             "workflow_levels",
             "workflow_status",
             "workflow_distances",
@@ -1304,6 +1307,10 @@ def report(root, summary, opts, sections):
             d: {f for f, v in items if v[0] is not None}
             for d, items in detail["taxa"].items()
         }
+        detail["merged_missing"] = [
+            r for r in sections.get("merged_missing", [])
+            if r["feature"] in priority.get(r["dataset"], ())
+        ]
         budgets = Counter()
         detail["cells"] = []
         for r in sections.get("cell_variability", []):
