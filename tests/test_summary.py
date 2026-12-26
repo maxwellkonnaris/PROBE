@@ -343,6 +343,78 @@ def test_within_sample_workflow_weights_and_mock_exclusion(tmp_path):
     assert average["causes"] == {"a": "not detected by B", "b": 0}
 
 
+def test_opposite_shifts_do_not_cancel(tmp_path):
+    src, dest = tmp_path / "inputs", tmp_path / "result"
+    src.mkdir()
+    design, counts = [], []
+    for i in range(2):
+        design.append(
+            dict(
+                dataset="shifts",
+                run=str(i),
+                workflow="UNOISE",
+                role="choice",
+                reason="Test",
+                configuration=json.dumps({"minsize": ["UNOISE", 4 + 4 * i]}),
+            )
+        )
+        for j, sample in enumerate(("first", "second")):
+            for f, n in [("x", 90 if i == j else 10), ("y", 10 if i == j else 90)]:
+                counts.append(dict(run=i, sample=sample, feature=f, count=n))
+    tables.write_rows(src / "design.tsv", design)
+    tables.write_rows(src / "counts.tsv", counts)
+    sensitivity.sensitivity(dest, src)
+    html = (dest / "report.html").read_text(encoding="utf8")
+    data = json.loads(html.split("const report=", 1)[1].split(", p=report.plot", 1)[0])[
+        "plot"
+    ]["sequences"]["shifts"]
+    assert data["average"]["changes"] == pytest.approx([80])
+    for _, mean, sd, _, sources, sample_sd in data["average"]["rows"]:
+        assert (mean, sd, sample_sd) == pytest.approx((0.5, 0.4, 0))
+        assert sources[:3] == pytest.approx([0.05, 0, 0.4])
+
+
+def test_rank_ties_and_ordination():
+    import numpy as np
+
+    from probe_sequencing import effects
+
+    matrix = effects.rank_agreement(
+        [[1, 2, 2, 4, 5], [5, 4, 4, 2, 1], [2] * 5, [1, 2, 3, 4, 5]]
+    )
+    assert matrix[0][1] == pytest.approx(-1)
+    assert matrix[0][3] == pytest.approx((9.5 / 10) ** 0.5)
+    assert matrix[2] == [None] * 4
+    d = np.array([[0.0, 0.25, 1.0], [0.25, 0.0, 0.75], [1.0, 0.75, 0.0]])
+    ordination = effects.ordination(d, np.arange(3))
+    assert ordination["axes"] == 1
+    x = np.array(ordination["xy"])[:, 0]
+    np.testing.assert_allclose(abs(x[:, None] - x), d, atol=1e-12)
+    assert effects.ordination(np.zeros((3, 3)), np.arange(3))["axes"] == 0
+
+
+def test_read_retention_uses_individual_step_inputs():
+    from probe_sequencing import effects
+
+    runs = [dict(run="r", workflow="OTU")]
+    sections = {
+        "step_reads": [
+            dict(run="r", sample="study", step="merged", reads_in=100, lost=20),
+            dict(run="r", sample="study", step="assigned", reads_in=80, lost=20),
+            dict(run="r", sample="Mock", step="assigned", reads_in=100, lost=0),
+        ],
+        "sample_metrics": [
+            dict(
+                run="r", sample="study", stage="final", depth=60, lost=40, unassigned=""
+            )
+        ],
+    }
+    assert effects.retention(runs, ["study"], sections) == [
+        ["OTU", [["merged", 20], ["assigned", 25]], 60]
+    ]
+    assert effects.retention(runs, [], sections) == [["OTU", [], None]]
+
+
 def instrument_report(folder):
     """Install error listeners before the report starts, then exercise every menu."""
     capture = """
@@ -376,6 +448,7 @@ def instrument_report(folder):
       requirePanel(!$("studyStats").hidden&&$("studyStats").textContent.includes("Sampling depth"),"study summary");
       requirePanel(amount(.0001,2)==="<0.1%"&&amount(.0005,2)==="0.1%","nonzero rounding");
       requirePanel($("population").options[0].text==="Average over samples","sample means");
+      requirePanel($("workflowPlots").children.length>=1,"per-workflow panels");
       const groupCounts=()=>[...$("groupsTable").querySelectorAll("tbody tr")].map(tr=>Number(tr.cells[2].textContent));
       for(const view of options("resolution")){
         changeMenu("resolution",view);
@@ -407,6 +480,18 @@ def instrument_report(folder):
         }
         requirePanel(String(groupCounts())===String(bins),"restored cutoffs");
       }
+      if(d==="single"){
+        const saved=p.sequences[d].average;
+        const rows=Array.from({length:28},(_,i)=>["feature"+i,1/28,0.03,[1/28],[.005,0,.03,.005],0]);
+        p.sequences[d].average={...saved,rows};
+        changeMenu("population","");
+        requirePanel(!$("showDependent").hidden&&$("dependentTable").querySelectorAll("tbody tr").length===20,"twenty rows");
+        $("showDependent").click();
+        requirePanel($("dependentTable").querySelectorAll("tbody tr").length===28,"expand all");
+        $("showDependent").click();
+        requirePanel($("dependentTable").querySelectorAll("tbody tr").length===20,"collapse rows");
+        p.sequences[d].average=saved;changeMenu("population","");
+      }
       if(ids.length>30){
         requirePanel(!$("pairSearch").hidden&&$("pairGrid").hidden,"pair search");
         $("pairQuery").value=names.at(-1);$("pairQuery").dispatchEvent(new Event("input"));
@@ -419,7 +504,21 @@ def instrument_report(folder):
         requirePanel(cells[1].textContent===cells[ids.length].textContent,"symmetric grid");
         if(d==="groups")requirePanel(cells[1].textContent==="N/A"&&rows[0].textContent.includes("closest compared sample"),"partial pairs");
       }
-      requirePanel(document.querySelector("main table")===$("groupsTable").querySelector("table"),"groups first");
+      requirePanel($("paragraph").children.length===4,"four results lines");
+      requirePanel($("spreadPlot").querySelector("svg")&&$("spreadRows").querySelector("table"),"variance sources");
+      requirePanel($("figure").querySelector("polyline[data-sampling]"),"sampling error");
+      for(const m of options("diversityMeasure")){
+        changeMenu("diversityMeasure",m);
+        requirePanel($("diversityRows").querySelectorAll("tbody tr").length===ids.length,"diversity samples");
+      }
+      if(ids.length>=5)for(const m of options("rankMetric")){
+        changeMenu("rankMetric",m);
+        requirePanel($("rankGrid").querySelector("tbody td[title]"),"rank agreement");
+      }
+      for(const m of options("pointColor")){
+        changeMenu("pointColor",m);
+        requirePanel($("ordination").querySelectorAll("circle").length===p.sequences[d].diversity.runs.length*ids.length,"PCoA points");
+      }
       requirePanel($("legend").textContent.includes("Both axes use log scales"),"caption");
       if(ids.length===1)requirePanel(!$("limitsText").textContent.includes("assumed the samples were independent"),"single sample");
       for(const v of options("sequenceView")){

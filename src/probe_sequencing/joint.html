@@ -219,6 +219,31 @@ body.workflow{background:white;color:#172735}
  #dependentTable :is(td,th):first-child{position:sticky;left:0;background:#fff;max-width:124px;min-width:105px;border-right:1px solid #dae3e8}
  #dependentTable th:first-child{z-index:2}
 }
+#resultsSummary #paragraph{margin:12px 0 0;line-height:1.55}
+#paragraph p{margin:5px 0}
+#readFlow td:nth-child(2){white-space:normal;min-width:210px}
+#readFlow td:last-child{font-weight:650}
+.workflow :is(#spreadRows,#readFlow,#rankRows,#diversityRows) :is(td,th):not(:first-child){text-align:right}
+#readFlow td:nth-child(2),#readFlow th:nth-child(2){text-align:left!important}
+#spreadPlot svg,#ordination svg,#workflowPlots svg{display:block;height:auto;width:100%;margin:12px auto}
+#spreadPlot svg,#ordination svg{max-width:820px}
+#workflowPlots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:18px}
+#workflowPlots>div{min-width:0}
+#workflowPlots .caption{margin:0}
+#rankGrid{max-height:490px}
+#rankGrid table{width:auto}
+#rankGrid th{font-weight:500;z-index:1}
+#rankGrid.dense thead th:not(:first-child){writing-mode:vertical-rl;max-height:175px}
+#rankGrid tr>:first-child,#diversityRows tr>:first-child{position:sticky;left:0;background:white;z-index:1}
+#rankGrid thead th:first-child,#diversityRows thead th:first-child{z-index:2}
+#rankGrid td{font-size:13px;text-align:center;border:1px solid white;min-width:60px}
+#rankGrid.dense td{min-width:26px;padding:4px;height:26px}
+#pointKey{display:flex;flex-wrap:wrap;gap:5px 16px;font-size:13px;max-height:135px;overflow:auto}
+#pointKey i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+#showDependent{padding:8px 14px;background:white;border:1px solid #a4b6c0;color:#214d69;font:inherit;border-radius:6px;margin:10px 0;cursor:pointer}
+#dependentTable td:last-child{min-width:215px}
+#ordinalHint{font-size:13px}
+@media(max-width:650px){.workflow :is(#spreadRows,#readFlow,#rankRows,#diversityRows) :is(td,th){font-size:13px;padding:6px}#readFlow td:nth-child(2){min-width:130px}}
 </style>
 <header id="head"></header>
 <main>
@@ -231,6 +256,13 @@ body.workflow{background:white;color:#172735}
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
 
 <p id="scope" class="small"></p></div></section>
+<section id="resultsSummary" hidden><h2>Results summary</h2>
+<div id="paragraph" aria-live="polite"></div><p id="summaryScope" class="caption"></p></section>
+<section id="retentionSection" hidden><h2>Read retention</h2>
+<div class="wrap" id="readFlow"></div><p class="caption" id="retentionCaption"></p></section>
+<section id="variationSection" hidden><h2>Sources of variation</h2>
+<div class="wrap" id="spreadRows"></div><div id="spreadPlot"></div>
+<p class="caption" id="spreadCaption"></p></section>
 <section id="consistency" hidden>
 <h2 id="consistencyTitle"></h2>
 <div class="controls">
@@ -239,19 +271,38 @@ body.workflow{background:white;color:#172735}
 <label>Upper SD (%)<input id="highCut" type="number" value="25" min="0" step="any" required></label>
 </div>
 <p id="cutWarning" role="alert" hidden>Mean must be between 0 and 100%. SD cutoffs must be nonnegative and in increasing order.</p>
-<p id="paragraph" aria-live="polite"></p>
+
 <h3>Table 1. Sequence groups</h3><div id="groupsTable" class="wrap"></div>
 <p class="caption" id="groupCaption"></p>
 </section>
 <section id="results" hidden>
 <div class="figureHead"><h2>Variation in relative abundance by sequence</h2><button id="saveFigure">Download SVG</button></div>
 <div id="figure"></div><p class="caption" id="legend"></p>
+<div id="workflowPlots"></div>
+</section>
+<section id="settingsEffect" hidden><h2>Effect of each setting</h2>
+<div class="wrap" id="settingRows"></div><p class="caption" id="settingNote"></p></section>
+<section id="diversity" hidden>
+<div class="figureHead"><h2>Diversity</h2>
+<label>Measure<select id="diversityMeasure"><option>Observed sequences</option><option>Shannon index</option></select></label></div>
+<div class="wrap" id="diversityRows"></div><p class="caption" id="diversityNote"></p>
+</section>
+<section id="agreement" hidden>
+<h2 id="agreementTitle">Agreement between pipelines</h2>
+<div id="correlations">
+<div class="wrap" id="rankRows"></div>
+<label>Rank agreement<select id="rankMetric"><option>Observed sequences</option><option>Shannon index</option><option>Bray–Curtis distances</option></select></label>
+<div class="wrap" id="rankGrid"></div><p class="caption" id="rankCaption"></p>
+<details id="distanceRatios"><summary>Bray–Curtis differences by sample pair</summary><div class="wrap" id="ratioRows"></div></details>
+</div>
+<p id="rankUnavailable" class="caption"></p>
+<div class="figureHead"><h3>Principal coordinates of Bray–Curtis distances</h3>
+<label>Color by<select id="pointColor"><option>Workflow</option><option>Sample</option></select></label></div>
+<div id="ordination"></div><div id="pointKey"></div><p id="ordinationCaption" class="caption"></p>
 </section>
 <section id="dependent" hidden><h2 id="dependentTitle"></h2>
 <h3>Table 2. Estimated relative abundance by workflow</h3>
 <div class="wrap" id="dependentTable"></div><button hidden id="showDependent" aria-controls="dependentTable"></button><p class="caption" id="dependentNote"></p></section>
-<section id="settingsEffect" hidden><h2>Effect of each setting</h2>
-<div class="wrap" id="settingRows"></div><p class="caption" id="settingNote"></p></section>
 <section id="matrix" hidden>
 <div class="figureHead"><h1>Relative abundance by sample</h1><button id="saveMatrix">Download SVG</button></div>
 
@@ -259,7 +310,7 @@ body.workflow{background:white;color:#172735}
 <label>Number<select id="matrixMetric"><option value="2">Estimated relative abundance</option><option value="1">Sampled count</option></select></label>
 <label>Color<select id="matrixColor"><option value="1">SD</option><option value="2">SD / mean</option></select></label>
 <label id="matrixResolution">Sequences<select id="matrixView"><option value="0">Counted separately</option><option value="1">Merged at 97%</option></select></label>
-<label>Sort rows<select id="matrixSort"><option value="mean">Highest mean</option><option value="sd">Largest SD in any sample</option></select></label>
+<label>Sort rows<select id="matrixSort"><option value="dependent">Dependent first</option><option value="mean">Highest mean</option><option value="sd">Largest SD in any sample</option></select></label>
 <label>Show<select id="matrixLimit"><option>20</option><option>50</option><option>100</option></select></label>
 <label>Search all sequences<input id="matrixSearch" type="search" placeholder="Sequence ID or name"></label>
 </div>

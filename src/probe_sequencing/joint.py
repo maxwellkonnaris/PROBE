@@ -1361,6 +1361,7 @@ def descriptive_view(data, runs, counts, options, traces):
             total.update(deltas[-1])
         samples[sample] = dict(
             depth=float(depths.mean()),
+            workflowDepth=depths.tolist(),
             changes=changes,
             causes=causes(present, deltas, sample),
         )
@@ -1402,6 +1403,7 @@ def descriptive_view(data, runs, counts, options, traces):
             causes=causes(detected, sums, None),
             changes=[fmean(c) for c in zip(*(s["changes"] for s in samples.values()))],
             depth=float(1 / np.mean(1 / depths.mean(axis=1))),
+            workflowDepth=(1 / np.mean(1 / depths, axis=0)).tolist(),
         ),
         comparisons=samples,
         settings=settings,
@@ -1411,6 +1413,8 @@ def descriptive_view(data, runs, counts, options, traces):
 
 def descriptive_data(root, detail, sections):
     """Keep original analytical tables intact, including controls and mocks."""
+    from . import effects
+
     options = defaultdict(dict)
     for r in sections.get("pipeline_options", []):
         options[r["run"]][r["step"]] = (r["method"], r["setting"])
@@ -1478,6 +1482,13 @@ def descriptive_data(root, detail, sections):
                         traces[sample, row["feature"]].add(cause)
             if runs[d] and data["samples"]:
                 descriptive_view(data, runs[d], counts, options, traces)
+                if "average" in data:
+                    data["diversity"] = effects.diversity(
+                        runs[d], data["samples"], counts
+                    )
+                    data["retention"] = effects.retention(
+                        runs[d], data["samples"], sections
+                    )
 
 
 def report(root, summary, opts, sections, labels=None):

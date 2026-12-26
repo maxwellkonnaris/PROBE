@@ -51,10 +51,11 @@ function matrixSection(sets,choose){
      if(!feature.toLowerCase().includes(term))continue;
      let score=0;
      for(const row of cells.values())score=sortSD?Math.max(score,row[metric][1]):score+row[metric][0];
-     candidates.push({feature,cells,score});
+     const first=$("matrixSort").value==="dependent"&&data.priority?.has(feature);
+     candidates.push({feature,cells,score,first});
    }
    // All rows have the same sample denominator, including implicit zeroes.
-   candidates.sort((a,b)=>b.score-a.score||a.feature.localeCompare(b.feature));
+   candidates.sort((a,b)=>Number(b.first)-Number(a.first)||b.score-a.score||a.feature.localeCompare(b.feature));
    const shown=candidates.slice(0,Number($("matrixLimit").value));
    let max=color===2?1:0;
    if(color===1)for(const {cells} of shown)for(const r of cells.values())max=Math.max(max,r[metric][1]);
