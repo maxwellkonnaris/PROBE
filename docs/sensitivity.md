@@ -392,3 +392,24 @@ Identical regions are combined before scoring. Native features that contain exac
 Table 2 shows the percentage of variation across pipelines attributable to differences between workflow means. It uses the ratio of the two variances averaged over samples. Above 50%, the cause begins with “mostly workflow”. An asterisk and a dark plot outline mark a sequence missing from at least one pipeline in the selected view. The smaller than read-sampling error group compares pipeline SD with binomial sampling SD.
 
 HTML uses four significant digits for measurements. TSVs retain full precision. Large reports use gzip in the browser. If a `report.data.js` file accompanies `report.html`, keep them together when moving the report. Pair tables load on demand in pages of 50.
+
+### Step swaps between standard workflows
+
+Run `probe swaps baselines --inputs reads -o diagnostic` after a normal FASTQ workflow run. Use the original input directory, including any primer and workflow files. PROBE verifies the report and input hashes, then checks reconstructed endpoints against every native sample and sequence count. Both a baseline-only run and a full study with the baseline configurations work. Failed baselines, an empty sample in a path, or an unmatched endpoint stop the diagnostic.
+
+The default paths compare DADA2 with UNOISE, OTU and Swarm when available, plus UNOISE with OTU. Each comparison changes one stage at a time in both ABCD and DCBA order.
+
+| Step | Operation |
+|---|---|
+| A | Prepare reads. DADA2 filters pairs before inference and merges the inferred mates. Other methods start with merged reads. |
+| B | Infer DADA2 variants or build UNOISE, OTU or Swarm clusters. |
+| C | Apply the selected DADA2 chimera method or the workflow’s UCHIME method. |
+| D | Keep each cluster’s own assignments or recruit to the retained sequences with the baseline VSEARCH settings (97% by default). Swarm applies its seed quality and support filters to its own clusters. |
+
+For mixed paths, VSEARCH merges DADA2-filtered mates for clustering or recruitment. DADA2 treats merged inputs from another workflow as single reads. Swarm’s exclusion of ambiguous bases applies before single-read inference. These combinations are used only to find the cause. They never enter the main report, groups, SDs or findings.
+
+- `step_changes.tsv` gives the fraction before and after each switch and the signed change for every sample and sequence in either path, including zeros in samples where the sequence never occurs. The denominator is reads assigned to the original shared sequence window. The four signed changes sum to the endpoint difference. Multiply by 100 for percentage points.
+- `step_effects.tsv` gives half the sum of absolute changes times 100, separately by order and averaged over both. “Depends on the other steps” marks a gap above five percentage points. Step sizes can overlap and need not add to the endpoint distance.
+- `step_paths.tsv` records each intermediate combination with its cached block identifiers. `context.json` records input fingerprints, software, threads and seed. The native DADA2 driver saves the filtered mates and pre-chimera counts together. PROBE reuses them across paths.
+
+The cache contains intermediate reads. Keep it local. To resume or repeat with a fresh output directory, supply `--cache diagnostic/cache` or choose a shared cache on the first run. PROBE verifies saved blocks before reuse.

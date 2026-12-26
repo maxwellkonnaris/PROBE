@@ -43,7 +43,9 @@ def test_schema_and_zero_matched_runs(capsys):
         "verify",
         "replay",
         "summarize",
+        "swaps",
     } == set(tools)
+    assert tools["swaps"]["external"] and tools["swaps"]["writes"]
     assert not any(t["network"] for t in tools.values())
     assert (
         tools["sensitivity"]["inputSchema"]["properties"]["matched_runs"]["minimum"]

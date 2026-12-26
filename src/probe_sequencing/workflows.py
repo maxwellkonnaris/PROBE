@@ -704,7 +704,7 @@ def dada_batch(libs, config, opts, tmp, assign):
     return counts, stages
 
 
-def cluster(libs, workflow, cfg, opts, tmp, assign):
+def prepare_cluster(libs, cfg, opts, tmp):
     def run(*args):
         invoke(["vsearch", *args, "--quiet", "--threads", opts["threads"]], tmp)
 
@@ -756,9 +756,13 @@ def cluster(libs, workflow, cfg, opts, tmp, assign):
             dest if cfg["mapping_input"] == "filtered" else Path(path)
         )
         pooled.update(row)
-    counts = {s: Counter() for s in queries}
-    if not pooled:
-        return counts, stages
+    return pooled, queries, stages
+
+
+def discover(pooled, workflow, cfg, opts, tmp, membership=False):
+    def run(*args):
+        invoke(["vsearch", *args, "--quiet", "--threads", opts["threads"]], tmp)
+
     seqs = sorted(pooled, key=lambda x: (-pooled[x], x))
     with (tmp / "reads.fa").open("w") as f:
         for i, s in enumerate(seqs):
@@ -776,7 +780,7 @@ def cluster(libs, workflow, cfg, opts, tmp, assign):
     else:
         if cfg["singletons"] == "remove":
             if max(pooled.values()) < 2:
-                return counts, stages
+                return []
             run(
                 "--sortbysize",
                 path,
@@ -788,15 +792,17 @@ def cluster(libs, workflow, cfg, opts, tmp, assign):
             )
             path = "selected.fa"
         args = ["--cluster_size", path, "--id", cfg["identity"]]
+    if membership:
+        args.extend(["--uc", "members.uc"])
     run(*args, "--sizein", "--sizeout", "--centroids", "centroids.fa")
-    db = "centroids.fa"
-    if not (tmp / db).stat().st_size:
-        return counts, stages
-    if cfg["chimera"] != "none":
-        run("--" + cfg["chimera"], db, "--nonchimeras", "clean.fa")
-        db = "clean.fa"
-    if not (tmp / db).stat().st_size:
-        return counts, stages
+    return seqs
+
+
+def recruit(queries, db, seqs, cfg, opts, tmp, assign):
+    def run(*args):
+        invoke(["vsearch", *args, "--quiet", "--threads", opts["threads"]], tmp)
+
+    counts = {s: Counter() for s in queries}
     # Discovery and recruitment have different denominators. Never discard a
     # query solely because it was filtered out of centroid discovery.
     query_ids = {}
@@ -842,7 +848,29 @@ def cluster(libs, workflow, cfg, opts, tmp, assign):
                 counts[sample][target] += 1
                 if assign:
                     assign(sample, int(label), target)
-    return counts, stages
+    return counts
+
+
+def cluster(libs, workflow, cfg, opts, tmp, assign):
+    def run(*args):
+        invoke(["vsearch", *args, "--quiet", "--threads", opts["threads"]], tmp)
+
+    pooled, queries, stages = prepare_cluster(libs, cfg, opts, tmp)
+    counts = {s: Counter() for s in queries}
+    if not pooled:
+        return counts, stages
+    seqs = discover(pooled, workflow, cfg, opts, tmp)
+    if not seqs:
+        return counts, stages
+    db = "centroids.fa"
+    if not (tmp / db).stat().st_size:
+        return counts, stages
+    if cfg["chimera"] != "none":
+        run("--" + cfg["chimera"], db, "--nonchimeras", "clean.fa")
+        db = "clean.fa"
+    if not (tmp / db).stat().st_size:
+        return counts, stages
+    return recruit(queries, db, seqs, cfg, opts, tmp, assign), stages
 
 
 def prepared(libs, inventory, opts, tmp):

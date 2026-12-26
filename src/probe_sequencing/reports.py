@@ -11,7 +11,6 @@ from pathlib import Path
 
 from . import __version__, reads, tables
 
-
 INLINE_LIMIT = 9_000_000
 
 

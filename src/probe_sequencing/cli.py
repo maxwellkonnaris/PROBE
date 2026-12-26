@@ -332,6 +332,23 @@ def parser():
     out(c)
     register(cmd)
     c = cmd(
+        "swaps",
+        "Trace workflow differences through four diagnostic steps.",
+        "baselines --inputs reads -o swaps",
+    )
+    c.add_argument(
+        "directory",
+        type=Path,
+        help="Verified normal workflow results with baseline runs",
+    )
+    c.add_argument(
+        "--inputs", type=Path, required=True, help="Original FASTQ input directory"
+    )
+    c.add_argument(
+        "--cache", type=Path, help="Reusable block directory (default: OUTPUT/cache)"
+    )
+    out(c)
+    c = cmd(
         "summarize",
         "Compare setting shares across verified workflow reports.",
         "out1 out2 out3 -o summary",
@@ -381,6 +398,10 @@ def dispatch(args):
     from . import design, sensitivity
     from .example import demo
 
+    if args.command == "swaps":
+        from .swaps import swaps
+
+        return swaps(args.directory, args.inputs, args.output, args.cache)
     if args.command == "summarize":
         from .summary import summarize
 

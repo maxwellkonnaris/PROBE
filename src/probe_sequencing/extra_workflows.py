@@ -102,7 +102,7 @@ def fasta(path):
 ERROR_PROB = tuple(10 ** ((33 - code) / 10) for code in range(127))
 
 
-def swarm(libs, cfg, opts, tmp, assign):
+def prepare_swarm(libs, opts, tmp):
     pooled = Counter()
     best_error = {}
     samples = {}
@@ -142,9 +142,10 @@ def swarm(libs, cfg, opts, tmp, assign):
             pooled[key] += 1
             error = math.fsum(ERROR_PROB[q] for q in quality) / len(seq)
             best_error[key] = min(best_error.get(key, 1.0), error)
-    counts = {s: Counter() for s in samples}
-    if not pooled:
-        return counts, stages
+    return pooled, best_error, samples, stages
+
+
+def swarm_seeds(pooled, cfg, opts, tmp):
     seqs = sorted(pooled, key=lambda s: (-pooled[s], s))
     with (tmp / "unique.fa").open("w") as f:
         for i, seq in enumerate(seqs):
@@ -164,6 +165,15 @@ def swarm(libs, cfg, opts, tmp, assign):
     if cfg["fastidious"] == "on":
         args.append("-f")
     invoke([*args, "unique.fa"], tmp)
+    return seqs
+
+
+def swarm(libs, cfg, opts, tmp, assign):
+    pooled, best_error, samples, stages = prepare_swarm(libs, opts, tmp)
+    counts = {s: Counter() for s in samples}
+    if not pooled:
+        return counts, stages
+    seqs = swarm_seeds(pooled, cfg, opts, tmp)
     invoke(
         [
             "vsearch",
