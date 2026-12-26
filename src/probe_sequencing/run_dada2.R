@@ -5,7 +5,8 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
                       pool = "independent", chimera = "consensus", seed = 100,
                       learn_bases = 1e8, order = "random", min_overlap = 12,
                       trunc_q = 2, min_fold = "default", bins = "auto", length_range = "off",
-                      mismatches = 0, bootstrap = 50, rank = "Genus", trace_reads = 0) {
+                      mismatches = 0, bootstrap = 50, rank = "Genus", trace_reads = 0,
+                      cache = "", fit_cache = "", merge_cache = "") {
   if (!grepl("^[[:alnum:]][[:alnum:]_.-]*$", biop)) stop("Invalid project identifier")
   if (threads < 1 || any(!is.finite(max_ee) | max_ee <= 0) || bootstrap > 100) stop("Invalid DADA2 settings")
   sep <- if (grepl("\t", readLines(inputfile, n = 1L))) "\t" else ","
@@ -30,13 +31,29 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
   if (any(file.exists(c(targets,file.path(outdir,c("counts.tsv","rank.tsv","tracking.tsv"))))) ||
       !dir.create(folder, recursive = TRUE, showWarnings = FALSE)) stop("Choose a fresh output directory")
   set.seed(seed)
+  cached <- function(base, stage, result) {
+    if (!nzchar(base)) return(result)
+    path <- paste0(base, "-", stage, ".rds")
+    if (file.exists(path)) {
+      item <- readRDS(path)
+      assign(".Random.seed", item$rng, envir = .GlobalEnv)
+      return(item$value)
+    }
+    force(result)
+    saveRDS(list(value=result, rng=.Random.seed), path)
+    result
+  }
+  if (nzchar(cache)) {
+    folder <- cache
+    dir.create(folder, showWarnings = FALSE)
+  }
   filt <- file.path(folder, paste0(seq_along(ids), "_F.fastq.gz"))
   rev <- if (reverse) file.path(folder, paste0(seq_along(ids), "_R.fastq.gz")) else NULL
   if (length(max_ee) > 1 && (!reverse || length(max_ee) != 2)) stop("Check max_ee against mate layout")
   lengths <- if (reverse) c(trunc, reverse_trunc) else trunc
-  stats <- dada2::filterAndTrim(files, filt, rev = mates, filt.rev = rev, truncLen = lengths,
+  stats <- cached(cache, "filter", dada2::filterAndTrim(files, filt, rev = mates, filt.rev = rev, truncLen = lengths,
                                 maxEE = max_ee, truncQ = trunc_q, maxN = 0, rm.phix = TRUE,
-                                multithread = threads, verbose = debug_mode)
+                                multithread = threads, verbose = debug_mode))
   write.csv(data.frame(RunAccession = ids, stats), file.path(folder, "summary.csv"), row.names = FALSE)
   if (nrow(stats) != length(ids)) stop("Missing sample in filter summary")
   all_ids <- ids
@@ -69,17 +86,19 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
             any(diff(present) == 1)
           }, logical(1))
           if (all(supported)) return(binned(trans))
-          writeLines("Insufficient adjacent quality bins after dereplication", file.path(outdir, paste0("fallback-", mate)))
+          writeLines("Insufficient adjacent quality bins after dereplication", file.path(if (nzchar(cache)) cache else outdir, paste0("fallback-", mate)))
           dada2::loessErrfun(trans)
         }
       } else warning("Binned qualities but makeBinnedQualErrfun unavailable. Using standard model.")
     }
-    err <- dada2::learnErrors(paths, errorEstimationFunction = model, nbases = learn_bases, randomize = order == "random",
-                              multithread = threads, verbose = debug_mode)
-    derep <- lapply(paths, dada2::derepFastq)
+    err <- cached(cache, paste0("errors",mate), dada2::learnErrors(paths, errorEstimationFunction = model, nbases = learn_bases, randomize = order == "random",
+                              multithread = threads, verbose = debug_mode))
+    warning_path <- file.path(cache, paste0("fallback-",mate))
+    if (nzchar(cache) && file.exists(warning_path)) file.copy(warning_path, outdir)
+    derep <- cached(cache, paste0("derep",mate), lapply(paths, dada2::derepFastq))
     names(derep) <- ids
     pooling <- switch(pool, independent = FALSE, pooled = TRUE, pseudo = "pseudo", stop("Invalid pooling"))
-    fit <- dada2::dada(derep, err = err, pool = pooling, multithread = threads, verbose = debug_mode)
+    fit <- cached(fit_cache, mate, dada2::dada(derep, err = err, pool = pooling, multithread = threads, verbose = debug_mode))
     if (inherits(fit, "dada")) fit <- setNames(list(fit), ids)
     list(fit = fit, derep = derep)
   }
@@ -100,9 +119,9 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
   }
   if (reverse) {
     r <- infer(rev, 2L)
-    samples <- Map(function(a,b,c,d) dada2::mergePairs(a,b,c,d, minOverlap = min_overlap,
+    samples <- cached(merge_cache, "pairs", Map(function(a,b,c,d) dada2::mergePairs(a,b,c,d, minOverlap = min_overlap,
                    maxMismatch = mismatches, justConcatenate = use == "join"),
-                   f$fit, f$derep, r$fit, r$derep)
+                   f$fit, f$derep, r$fit, r$derep))
   }
   counts <- dada2::makeSequenceTable(samples)
   if (length_range != "off") {
@@ -180,7 +199,7 @@ if (sys.nframe() == 0L) {
     if (!key %in% names(formals(run_dada2))[-(1:6)]) stop("Unknown setting")
     value <- sub("^[^=]*=", "", arg)
     values[[key]] <- if (key == "max_ee") as.numeric(strsplit(value, ":", fixed = TRUE)[[1]]) else
-      if (key %in% c("use","pool","chimera","order","rank","min_fold","bins","length_range")) value else as.numeric(value)
+      if (key %in% c("use","pool","chimera","order","rank","min_fold","bins","length_range","cache","fit_cache","merge_cache")) value else as.numeric(value)
   }
   do.call(run_dada2, c(list(args[1], args[2], as.integer(args[3]), args[4], debug,
           if (length(args)==5) args[5] else Sys.getenv("RDP_DATABASE","rdp_19_toGenus_trainset.fa.gz")),values))

@@ -78,7 +78,7 @@ def imported(folder, joint=False):
     for r in design:
         if joint:
             if r.setdefault("role", "choice") not in (
-                ("choice", "stress", "half1", "half2")
+                ("choice", "matched", "stress", "half1", "half2")
                 if "workflow" in r
                 else (*ROLES, "matched")
             ):
@@ -877,7 +877,7 @@ def sensitivity(
             or not 1 <= max_pipelines <= 4096
         ):
             raise ValueError(
-                "Workflow mode uses complete amplicon grids and full libraries. Omit pilot, subsampling and refit flags."
+                "Workflow mode uses planned workflow comparisons and full libraries. Omit pilot, subsampling and refit flags."
             )
         if precomputed and (plan_only or amplicon_length or baseline_only):
             raise ValueError(
@@ -980,7 +980,12 @@ def sensitivity(
         from .joint import normalize
 
         normalize(design, folder)
-        extra_tables.update(workflow_levels=levels, quality_bins=quality)
+        from . import experiment
+
+        plan_tables = experiment.inventory(
+            design, levels, wf.NAMES, opts, sum(r["available"] for r in inventory)
+        )
+        extra_tables.update(workflow_levels=levels, quality_bins=quality, **plan_tables)
         if provisional:
             for row in inventory:
                 row["primers_removed"] = "no, provisional plan without Cutadapt"
@@ -998,6 +1003,7 @@ def sensitivity(
                     dict(runs=len(design), libraries=len(libs)),
                     dict(
                         design=design,
+                        **plan_tables,
                         requirements=[
                             dict(
                                 status="optional"

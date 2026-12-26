@@ -630,7 +630,7 @@ def swaps(directory, inputs, output, cache=None):
         directory / "design.tsv", ["workflow", "role", "baseline", "configuration"]
     ):
         if (
-            r["role"] == "choice"
+            r["role"] in ("choice", "matched")
             and r["baseline"] == "True"
             and r["workflow"] in wf.NAMES[:4]
         ):

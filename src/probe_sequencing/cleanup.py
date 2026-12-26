@@ -293,7 +293,9 @@ def apply(original, libs, cfg, opts):
         for s, c in counts.items():
             stages[s][step] = sum(c.values())
 
-    if "non_target" in cfg:
+    from .stages import clean
+
+    def targets(counts):
         features = set().union(*counts.values())
         lineages = opts.setdefault("lineages", {})
         unseen = features - lineages.keys()
@@ -309,16 +311,31 @@ def apply(original, libs, cfg, opts):
                     opts.get("remove_archaea", False),
                 ):
                     del c[seq]
+        return counts
+
+    def filter_r(data, mode):
+        with TemporaryDirectory() as t:
+            return r_filter(data, mode, opts, Path(t))
+
+    def correct(data):
+        uncross(data, libs, float(cfg["uncross2"]))
+        return data
+
+    if "non_target" in cfg:
+        counts = clean("non_target", cfg["non_target"], counts, targets)
         record("non_target")
     if "decontam" in cfg:
-        with TemporaryDirectory() as t:
-            counts = r_filter(counts, cfg["decontam"], opts, Path(t))
+        counts = clean(
+            "decontam",
+            cfg["decontam"],
+            counts,
+            lambda data: filter_r(data, cfg["decontam"]),
+        )
         record("decontam")
     if cfg.get("uncross2", "off") != "off":
-        uncross(counts, libs, float(cfg["uncross2"]))
+        counts = clean("uncross2", cfg["uncross2"], counts, correct)
         record("uncross2")
     if cfg.get("lulu") == "defaults":
-        with TemporaryDirectory() as t:
-            counts = r_filter(counts, "lulu", opts, Path(t))
+        counts = clean("lulu", "defaults", counts, lambda data: filter_r(data, "lulu"))
         record("lulu")
     return counts, stages

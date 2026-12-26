@@ -273,7 +273,7 @@ def test_native_plan_checks_pair_geometry_without_running_tools(tmp_path, monkey
                 amplicon_length=length,
                 plan_only=True,
             )
-    with pytest.raises(ValueError, match="No subset"):
+    with pytest.raises(ValueError, match="exceeds --max-pipelines"):
         sensitivity.sensitivity(
             tmp_path / "bad",
             src,
@@ -343,7 +343,7 @@ def test_typical_quality_and_stress_only(tmp_path):
         for r in runs
         if r["role"] != "stress"
     )
-    assert len([r for r in runs if r["role"] == "half1"]) == 216
+    assert len([r for r in runs if r["role"] == "half1"]) == 1
 
 
 def test_genus_collapses_different_labels_and_preserves_half_checks(tmp_path):

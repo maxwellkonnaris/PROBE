@@ -36,7 +36,7 @@ def test_main_rules_candidates_and_geometry(tmp_path):
     _, design, levels, _ = plan(tmp_path)
     assert all(r["source"] for r in levels if r["tier"] == "main")
     assert {r["workflow"] for r in design if r["baseline"]} == set(workflows.NAMES)
-    assert {r["role"] for r in design} == {"choice"}
+    assert {r["role"] for r in design} == {"choice", "matched"}
     rules = [r for r in levels if r["source"] == "PROBE rule"]
     assert {r["setting"] for r in rules} == {"truncation", "trim_length", "support"}
     assert all(r["tier"] == "main" and r["source_type"] == "PROBE rule" for r in rules)
@@ -52,7 +52,7 @@ def test_main_rules_candidates_and_geometry(tmp_path):
         if r["tier"] == "candidate"
     }
     _, with_extras, _, _ = plan(tmp_path, include_candidates=True)
-    assert design == [r for r in with_extras if r["role"] == "choice"]
+    assert design == [r for r in with_extras if r["role"] != "stress"]
     assert len(candidates) == sum(r["role"] == "stress" for r in with_extras)
     for row in with_extras:
         cfg = json.loads(row["configuration"])

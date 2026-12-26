@@ -69,11 +69,18 @@ def normalize(design, folder):
                     "Matched configurations must be distinct from estimation pipelines"
                 )
             continue
-        if (d, c, "choice") not in seen:
+        if (d, c, "choice") not in seen and not (d[1] and (d, c, "matched") in seen):
             raise ValueError(
                 "Every joint control must match a full choice configuration"
             )
     return rows
+
+
+def standard_pair(a, b, step):
+    return "comparison" not in a or {a.get("comparison"), b.get("comparison")} == {
+        "standard",
+        step,
+    }
 
 
 def contrasts(configs):
@@ -1297,7 +1304,7 @@ def missing_cause(missing, groups, configs):
     return " · ".join(causes)
 
 
-def descriptive_view(data, runs, counts, options, traces):
+def descriptive_view(data, runs, counts, options, traces, extra=()):
     """Estimate variation inside each sample before averaging over samples."""
     import numpy as np
 
@@ -1306,13 +1313,17 @@ def descriptive_view(data, runs, counts, options, traces):
         groups[run["workflow"]].append(i)
     configs = [options[r["run"]] for r in runs]
     pairs = defaultdict(list)
-    for workflow, indices in groups.items():
-        for key, i, j in contrasts([configs[i] for i in indices]):
-            pairs[workflow, key].append((indices[i], indices[j]))
+    all_runs = [*runs, *extra]
+    for workflow in groups:
+        indices = [i for i, r in enumerate(all_runs) if r["workflow"] == workflow]
+        for key, i, j in contrasts([options[all_runs[i]["run"]] for i in indices]):
+            a, b = indices[i], indices[j]
+            if standard_pair(all_runs[a], all_runs[b], key):
+                pairs[workflow, key].append((a, b))
     settings = []
     for (workflow, key), matches in pairs.items():
         levels = sorted(
-            {options[runs[i]["run"]][key] for pair in matches for i in pair}
+            {options[all_runs[i]["run"]][key] for pair in matches for i in pair}
         )
         methods = {m for m, _ in levels}
         labels = [v if len(methods) == 1 else f"{m} {v}" for m, v in levels]
@@ -1354,8 +1365,16 @@ def descriptive_view(data, runs, counts, options, traces):
         for f, mask in present.items():
             detected.setdefault(f, np.zeros(len(runs), dtype=bool))[:] |= mask
         deltas, changes = [], []
+        compare = values
+        if extra:
+            all_columns = [counts[r["run"]][sample] for r in all_runs]
+            features = sorted(set().union(*all_columns))
+            compare = np.array(
+                [[c[f] for f in features] for c in all_columns], dtype=float
+            )
+            compare /= compare.sum(axis=1, keepdims=True)
         for total, matches in zip(sums, pairs.values()):
-            delta = sum(abs(values[a] - values[b]) for a, b in matches) / len(matches)
+            delta = sum(abs(compare[a] - compare[b]) for a, b in matches) / len(matches)
             changes.append(float(50 * delta.sum()))
             deltas.append(Counter(dict(zip(features, delta))))
             total.update(deltas[-1])
@@ -1442,14 +1461,20 @@ def descriptive_data(root, detail, sections):
         if not datasets or not (root / filename).is_file():
             continue
         runs = defaultdict(list)
+        extras = defaultdict(list)
         for r in detail["runs"]:
             if (
                 r["dataset"] in datasets
-                and r["role"] == "choice"
+                and r["role"] in ("choice", "matched")
                 and r["status"] == "finished"
             ):
-                runs[r["dataset"]].append(r)
-        ids = {r["run"] for rows in runs.values() for r in rows}
+                (runs if r["role"] == "choice" else extras)[r["dataset"]].append(r)
+        ids = {
+            r["run"]
+            for by_dataset in (runs, extras)
+            for rows in by_dataset.values()
+            for r in rows
+        }
         counts = defaultdict(lambda: defaultdict(Counter))
         for r in tables.rows(root / filename):
             if (
@@ -1481,7 +1506,7 @@ def descriptive_data(root, detail, sections):
                     for sample in (None, row["sample"]):
                         traces[sample, row["feature"]].add(cause)
             if runs[d] and data["samples"]:
-                descriptive_view(data, runs[d], counts, options, traces)
+                descriptive_view(data, runs[d], counts, options, traces, extras[d])
                 if "average" in data:
                     data["diversity"] = effects.diversity(
                         runs[d], data["samples"], counts
@@ -1676,6 +1701,7 @@ def report(root, summary, opts, sections, labels=None):
                 workflow=r["workflow"],
                 role=r["role"],
                 baseline=r.get("baseline", False),
+                **({"comparison": r["comparison"]} if "comparison" in r else {}),
                 reason_for_choice=r.get("reason", ""),
                 configuration=r["configuration"],
                 **{k: v for k, v in status.items() if k != "run"},

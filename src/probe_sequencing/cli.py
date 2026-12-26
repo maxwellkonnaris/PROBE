@@ -178,7 +178,7 @@ def register(cmd):
     c.add_argument(
         "--plan-only",
         action="store_true",
-        help="Inspect the full workflow grid and quality profiles before running tools.",
+        help="Inspect planned comparisons, requirements and quality profiles before running workflows.",
     )
     c.add_argument(
         "--no-workflow-splits",

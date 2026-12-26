@@ -7,12 +7,13 @@ import sys
 import time
 from collections import Counter
 from importlib.resources import as_file
-from itertools import combinations, product
+from itertools import combinations
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from . import reads, settings, tables, tools
+from . import experiment, reads, settings, tables, tools
+from . import stages as cache_stages
 
 NAMES = ("DADA2", "UNOISE", "OTU", "Swarm", "mothur", "Deblur")
 
@@ -218,20 +219,10 @@ def plan(folder, options, inventory, libs=None):
     for w in selected:
         rows, menu, extras = settings.levels_for(w, folder, options, paired, candidates)
         levels.extend(rows)
-        if (
-            sum(r["role"] == "choice" for r in runs)
-            + math.prod(map(len, menu.values()))
-            > options["max_pipelines"]
-        ):
-            raise ValueError(
-                "Complete workflow grid exceeds --max-pipelines. Narrow the settings or raise the limit. No subset was drawn."
-            )
         baseline = {k: vals[0] for k, vals in menu.items()}
-        plans = [
-            (dict(zip(menu, values)), "choice") for values in product(*menu.values())
-        ]
-        plans.extend(({**baseline, k: v}, "stress") for k, v in extras)
-        for config, role in plans:
+        plans = list(experiment.schedule(menu, options["seed"], w))
+        plans.extend(({**baseline, k: v}, "stress", "") for k, v in extras)
+        for config, role, comparison in plans:
             cuts = list(
                 map(int, config.get("truncation", "0:0" if paired else "0").split(":"))
             )
@@ -261,9 +252,10 @@ def plan(folder, options, inventory, libs=None):
                     tool=w,
                     workflow=w,
                     role=role,
-                    baseline=config == baseline and role == "choice",
+                    baseline=comparison == "standard",
+                    comparison=comparison,
                     reason="See workflow_levels.tsv"
-                    if role == "choice"
+                    if role in ("choice", "matched")
                     else "Separate comparison outside main results",
                     configuration=json.dumps(
                         {k: [w, v] for k, v in config.items()}, sort_keys=True
@@ -271,22 +263,27 @@ def plan(folder, options, inventory, libs=None):
                 )
             )
     # Optional comparisons must not renumber main runs or their controls.
-    runs.sort(key=lambda r: r["role"] != "choice")
+    runs.sort(key=lambda r: ("choice", "matched", "stress").index(r["role"]))
+    if sum(r["role"] in ("choice", "matched") for r in runs) > options["max_pipelines"]:
+        raise ValueError(
+            "Workflow plan exceeds --max-pipelines. Narrow the levels or raise the limit."
+        )
     for i, row in enumerate(runs, 1):
         row["run"] = row["background"] = row["setting"] = f"W{i:05d}"
     if not options.get("no_workflow_splits") and not options.get("baseline_only"):
         for row in list(runs):
-            if row["role"] == "choice":
+            if row["baseline"]:
                 for role in ("half1", "half2"):
                     runs.append(
                         {
                             **row,
                             "role": role,
                             "baseline": False,
+                            "comparison": "",
                             "run": row["run"] + "_" + role,
                         }
                     )
-    if sum(r["role"] in ("choice", "stress") for r in runs) > 4096:
+    if sum(r["role"] in ("choice", "matched", "stress") for r in runs) > 4096:
         raise ValueError(
             "Limit workflow experiments to 4096 runs including stress tests."
         )
@@ -294,7 +291,15 @@ def plan(folder, options, inventory, libs=None):
 
 
 def invoke(args, cwd):
-    run = subprocess.run(list(map(str, args)), cwd=cwd, capture_output=True, text=True)
+    args = list(map(str, args))
+    store = cache_stages.active.get()
+    if store and args[0] in ("vsearch", "swarm", "qiime", "biom"):
+        return store.command(args, cwd, lambda: _invoke(args, cwd))
+    return _invoke(args, cwd)
+
+
+def _invoke(args, cwd):
+    run = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
     if run.returncode:
         msg = (run.stderr or run.stdout).replace(str(cwd), "<work>")
         raise ValueError(" ".join(msg.split())[-500:] or f"{args[0]} failed")
@@ -383,6 +388,21 @@ def dada_batch(libs, config, opts, tmp, assign):
     )
     cuts = config["truncation"].split(":")
     dest = tmp / "out"
+    store = cache_stages.active.get()
+    cache_args = []
+    if store:
+        base = store.stage(
+            "DADA2 filter and learn",
+            store.libraries(libs),
+            [cuts, config["max_ee"], config.get("trunc_q", "2")],
+        )
+        fit = store.stage("DADA2 inference", base.name, config["pool"])
+        merged = store.stage("DADA2 merge", fit.name, config.get("min_overlap", "12"))
+        cache_args = [
+            f"--cache={base.resolve()}",
+            f"--fit_cache={fit.resolve()}",
+            f"--merge_cache={merged.resolve()}",
+        ]
     with as_file(tools.asset("run_dada2.R")) as script:
         if opts.get("damage_check"):
             # The shared driver normally rejects zero-column outputs. Preserve
@@ -411,6 +431,7 @@ def dada_batch(libs, config, opts, tmp, assign):
                 opts["threads"],
                 dest,
                 "-",
+                *cache_args,
                 "--trunc=" + cuts[0],
                 "--reverse_trunc=" + (cuts[1] if len(cuts) > 1 else "0"),
                 "--max_ee=" + config["max_ee"],
@@ -701,6 +722,19 @@ def prepared(libs, inventory, opts, tmp):
 
 
 def execute(libs, design, opts, inventory, traces):
+    if not opts.get("output_root"):
+        return _execute(libs, design, opts, inventory, traces)
+    store = cache_stages.Store(opts["output_root"], opts["study_folder"], opts)
+    token = cache_stages.active.set(store)
+    try:
+        result = _execute(libs, design, opts, inventory, traces)
+        store.save()
+        return result
+    finally:
+        cache_stages.active.reset(token)
+
+
+def _execute(libs, design, opts, inventory, traces):
     from . import preparation
 
     results = ({}, [], {}, {})
@@ -790,15 +824,15 @@ def run_grid(sources, design, opts, inventory, traces):
             for s, n in sizes.items()
         }
         cfg = {k: v[1] for k, v in json.loads(row["configuration"]).items()}
-        key = (
-            w,
-            role if role.startswith("half") else "full",
-            tuple(sorted((k, v) for k, v in cfg.items() if k not in settings.CLEANUP)),
-        )
+        key = experiment.native_key(row)
+        store = cache_stages.active.get()
+        if store:
+            stage = store.stage(w, store.libraries(libs), key[2])
+            key = stage.name
         if (
             key not in cache
             and traces is not None
-            and role == "choice"
+            and role in ("choice", "matched")
             and w not in ("Deblur", "mothur")
         ):
             from array import array
@@ -830,6 +864,10 @@ def run_grid(sources, design, opts, inventory, traces):
                                 "Fragment assignments disagree with native counts"
                             )
                     trace = (names, indexes)
+                if store:
+                    stage.with_suffix(".json").write_text(
+                        json.dumps(dict(counts=raw, tracking=steps))
+                    )
                 cache[key] = (run, raw, steps, trace)
                 opts.setdefault("raw", {})[run] = {"final": raw}
             except (ValueError, subprocess.SubprocessError) as exc:
@@ -1089,7 +1127,9 @@ def partition(gram, groups, configs):
         yield row(w, "Interactions", max(0.0, amount - assigned), amount)
 
 
-def matched_changes(d, ids, configs, groups, full, names, weights, traces, out):
+def matched_changes(
+    d, ids, configs, groups, full, names, weights, traces, out, rows=None
+):
     """Attribute changes only to pairs that differ at a single workflow setting."""
     from collections import defaultdict
 
@@ -1100,6 +1140,8 @@ def matched_changes(d, ids, configs, groups, full, names, weights, traces, out):
     for w, idx in groups.items():
         for k, x, y in joint.contrasts([configs[i] for i in idx]):
             i, j = idx[x], idx[y]
+            if rows and not joint.standard_pair(rows[i], rows[j], k):
+                continue
             pairs[w, k].append((i, j))
             for s, weight in zip(names, weights):
                 a, b = full[i][s], full[j][s]
@@ -1271,6 +1313,21 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
         rows = [r for r in design if r["dataset"] == d and r["role"] == "choice"]
         if not rows:
             raise ValueError("Each dataset needs primary workflows")
+        sampled = "comparison" in rows[0]
+        if sampled:
+            for w in {r["workflow"] for r in rows}:
+                standards = [
+                    r
+                    for r in design
+                    if r["dataset"] == d
+                    and r["workflow"] == w
+                    and r.get("comparison") == "standard"
+                ]
+                if len(standards) != 1 or standards[0]["role"] not in (
+                    "choice",
+                    "matched",
+                ):
+                    raise ValueError(f"Supply one standard pipeline for {w}")
         early = [
             r["sample"] for r in sections.get("sampling", []) if r.get("early_decline")
         ]
@@ -1298,7 +1355,7 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 )
         for w, idx in groups.items():
             size = math.prod(len({configs[i][k] for i in idx}) for k in configs[idx[0]])
-            if size != len(idx):
+            if size != len(idx) and not sampled:
                 raise ValueError(
                     f"{w} needs the complete main grid. Include failed runs and mark unusual alternatives as stress."
                 )
@@ -1377,11 +1434,52 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
             )
 
         weights = [1 / len(sizes) / sizes[u] for u in units]
+        comparison_rows = [
+            r
+            for r in design
+            if r["dataset"] == d
+            and r["role"] in ("choice", "matched")
+            and statuses.get(r["run"]) == "finished"
+            and r["workflow"] in groups
+        ]
+        comparison_full = full + [
+            {
+                s: {f: v for f, v in c.items() if v and f not in spread.RESERVED}
+                for s, c in matrices[r["run"]]["final"].items()
+            }
+            for r in comparison_rows
+            if r["role"] == "matched"
+        ]
+        comparison_rows.sort(key=lambda r: r["role"] == "matched")
+        comparison_ids = [r["run"] for r in comparison_rows]
+        comparison_groups = defaultdict(list)
+        for i, r in enumerate(comparison_rows):
+            comparison_groups[r["workflow"]].append(i)
+            if r["role"] == "matched":
+                for k, (method, level) in parsed[r["run"]].items():
+                    out["pipeline_options"].append(
+                        dict(
+                            dataset=d,
+                            run=r["run"],
+                            step=k,
+                            method=method,
+                            setting=level,
+                        )
+                    )
         pairs, magnitudes = (
             ({}, {})
             if d in depth_only
             else matched_changes(
-                d, ids, configs, groups, full, names, weights, traces or {}, out
+                d,
+                comparison_ids,
+                [parsed[i] for i in comparison_ids],
+                comparison_groups,
+                comparison_full,
+                names,
+                weights,
+                traces or {},
+                out,
+                comparison_rows,
             )
         )
         linked = {
@@ -1390,9 +1488,20 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
             if r["dataset"] == d
         }
         by_id = {r["run"]: r for r in rows}
+        standards = {
+            r["workflow"]: r["run"]
+            for r in design
+            if r["dataset"] == d and r.get("comparison") == "standard"
+        }
         halves_ids = [
             [
-                linked.get((by_id[i]["workflow"], tuple(parsed[i].items()), role))
+                linked.get(
+                    (
+                        by_id[i]["workflow"],
+                        tuple(parsed[standards.get(by_id[i]["workflow"], i)].items()),
+                        role,
+                    )
+                )
                 for i in ids
             ]
             for role in ("half1", "half2")
@@ -1433,6 +1542,30 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 )
         from . import diagnostics, effects
 
+        if sampled and controls and d not in depth_only:
+            for w, indices in groups.items():
+                if w in unsupported:
+                    continue
+                i = indices[0]
+                for sample in names:
+                    a, b = [half[i][sample] for half in controls]
+                    fs = sorted(a.keys() | b.keys())
+                    delta = effects.distance(
+                        effects.proportions(a, fs), effects.proportions(b, fs)
+                    )
+                    out["standard_splits"].append(
+                        dict(
+                            dataset=d,
+                            workflow=w,
+                            sample=sample,
+                            standard=standards[w],
+                            half1=halves_ids[0][i],
+                            half2=halves_ids[1][i],
+                            depth1=sum(a.values()),
+                            depth2=sum(b.values()),
+                            sampling_difference_pct=delta / math.sqrt(2),
+                        )
+                    )
         out["sample_depth"].extend(
             diagnostics.sample_depth(d, s, full, groups) for s in names
         )
@@ -1442,7 +1575,7 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                     d,
                     names,
                     groups,
-                    full,
+                    comparison_full,
                     units,
                     labels,
                     pairs,
@@ -1459,7 +1592,16 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
             diagnostics.matching(d, ids, full, out, sequences)
             warnings.extend(
                 diagnostics.cells(
-                    d, ids, groups, configs, full, names, controls, unsupported, out
+                    d,
+                    ids,
+                    groups,
+                    configs,
+                    full,
+                    names,
+                    controls,
+                    unsupported,
+                    out,
+                    standard_only=sampled,
                 )
             )
             if opts["case"]:
@@ -1470,7 +1612,7 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
             else ("counts", "composition", "depth", "richness", "zeros", "detection")
         ):
             gram = np.zeros((len(ids), len(ids)))
-            noise = np.zeros_like(gram) if controls else None
+            noise = np.zeros_like(gram) if controls and not sampled else None
             for s, u in zip(names, units):
                 samples = [x[s] for x in full]
                 universe = (
@@ -1478,7 +1620,7 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                     if metric == "zeros"
                     else sorted({f for x in samples for f in x})
                 )
-                halves = [[v[s] for v in x] for x in controls]
+                halves = [] if sampled else [[v[s] for v in x] for x in controls]
                 if halves and metric not in ("depth", "richness", "zeros"):
                     universe = sorted(
                         set(universe) | {f for x in halves for y in x for f in y}
@@ -1524,16 +1666,38 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 axis=1,
             ).astype(float)
             x -= x[0].copy()
-            for key, matches in pairs.items():
-                magnitudes[key]["findings"] = sum(
-                    int((z[i] != z[j]).sum()) for i, j in matches
-                )
             missing = set(unsupported)
             q = {
                 (r["run"], r["feature"]): r["p_adj_bh"]
                 for r in sections["pipeline_effects"]
                 if r["dataset"] == d
             }
+            for run in comparison_ids[len(ids) :]:
+                present = {
+                    f
+                    for c in matrices[run]["final"].values()
+                    for f, n in c.items()
+                    if n
+                }
+                for f in sig:
+                    p = q.get((run, f), "")
+                    states[run, f] = (
+                        "not detected"
+                        if f not in present
+                        else "test unavailable"
+                        if p == ""
+                        else "significant"
+                        if p < 0.05
+                        else "not significant"
+                    )
+            for key, matches in pairs.items():
+                endpoints = [
+                    (states[comparison_ids[i], f], states[comparison_ids[j], f])
+                    for i, j in matches
+                    for f in sig
+                ]
+                if all("test unavailable" not in pair for pair in endpoints):
+                    magnitudes[key]["findings"] = sum(a != b for a, b in endpoints)
             controls_encoded = []
             for half in halves_ids:
                 encoded = np.zeros((len(ids), len(sig), 3))
@@ -1564,7 +1728,7 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 out,
                 pairs,
                 magnitudes,
-                delta @ delta.T,
+                None if sampled else delta @ delta.T,
                 missing,
             )
     return dict(out), warnings

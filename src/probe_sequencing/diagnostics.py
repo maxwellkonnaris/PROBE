@@ -128,7 +128,18 @@ def sample_depth(dataset, sample, full, groups):
     )
 
 
-def cells(dataset, ids, groups, configs, full, names, halves, unsupported, out):
+def cells(
+    dataset,
+    ids,
+    groups,
+    configs,
+    full,
+    names,
+    halves,
+    unsupported,
+    out,
+    standard_only=False,
+):
     """Separate detection and positive log ratios on a fixed per-sample reference."""
     represented = [
         {f for row in a.values() for f, n in row.items() if n > 0} for a in full
@@ -206,10 +217,10 @@ def cells(dataset, ids, groups, configs, full, names, halves, unsupported, out):
                         math.log2(b) - hcenters[1][i]
                     )
                     squared[owner[i]].append((delta / 2) ** 2)
-            nsplit = sum(map(len, squared.values()))
+            nsplit = len(squared) if standard_only else sum(map(len, squared.values()))
             sampling = (
                 math.sqrt(sum(sum(a) / len(a) for a in squared.values()) / len(squared))
-                if squared and nsplit == len(values)
+                if squared and sum(map(len, squared.values())) == len(values)
                 else ""
             )
             sd = math.sqrt(total) if terms else ""
@@ -509,9 +520,10 @@ def mock_scores(folder, root, design, status):
         )
     finished = {r["run"] for r in status if r["status"] == "finished"}
     configs = joint.normalize(design, folder)
+    design_rows = {r["run"]: r for r in design}
     by = defaultdict(list)
     for r in design:
-        if r["role"] == "choice" and r["run"] in finished:
+        if r["role"] in ("choice", "matched") and r["run"] in finished:
             by[r["dataset"], r["workflow"]].append(r["run"])
     observed = defaultdict(Counter)
     samples = set()
@@ -562,7 +574,13 @@ def mock_scores(folder, root, design, status):
                 )
             pairs = defaultdict(list)
             for step, a, b in joint.contrasts(grid):
-                if a in values and b in values:
+                if (
+                    a in values
+                    and b in values
+                    and joint.standard_pair(
+                        design_rows[runs[a]], design_rows[runs[b]], step
+                    )
+                ):
                     for i in (a, b):
                         pairs[step, grid[i][step]].append(values[i])
             for (step, (method, option)), vals in sorted(pairs.items()):

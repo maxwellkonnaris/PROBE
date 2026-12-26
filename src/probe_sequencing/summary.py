@@ -38,9 +38,13 @@ def datasets(directories):
             for r in read("run_status.tsv")
             if r["status"] != "finished"
         }
+        standard_checks = {
+            (r["dataset"], r["workflow"]) for r in read("standard_splits.tsv")
+        }
         shares = defaultdict(list)
         for r in read("workflow_shares.tsv"):
             if r["workflow"] != "All":
+                r["standard_checked"] = (r["dataset"], r["workflow"]) in standard_checks
                 shares[r["dataset"], r["workflow"]].append(r)
         for row in read("workflow_status.tsv"):
             label, w = row["dataset"], row["workflow"]
@@ -105,7 +109,10 @@ def summarize(directories, output):
                     flags.append("different settings lists")
                 if failed:
                     flags.append("failed or empty runs")
-                if not rows or any(r["split_variance"] == "" for r in rows):
+                if not rows or any(
+                    r["split_variance"] == "" and not r.get("standard_checked")
+                    for r in rows
+                ):
                     flags.append("no noise check")
                 values = {
                     r["source"]: float(r["share_pct"])

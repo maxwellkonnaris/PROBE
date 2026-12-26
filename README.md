@@ -70,7 +70,7 @@ probe verify comparison
 
 To trace differences between standard workflows, run `probe swaps baselines --inputs reads -o diagnostic`. [Step swaps](docs/sensitivity.md#step-swaps-between-standard-workflows) compare read preparation, denoising or clustering, chimera removal and counting in both orders. The diagnostic uses the original reads and stays separate from the main report.
 
-Replace 260 with your longest plausible primer-free insert in bases. Omit it for single-end reads. Planning reads all input qualities and checks mate pairing. Open **plan/report.html** and review the options and run count before executing. Each primary configuration adds two complementary split controls unless disabled. Run the baselines first. Check retention and any known mock against the [validation record](docs/validation.md) before committing to the full grid. Stress tests stay separate.
+Replace 260 with your longest plausible primer-free insert in bases. Omit it for single-end reads. Planning reads all input qualities and checks mate pairing. Open **plan/report.html** and review the options and run count before executing. See `workflow_plan.tsv` for the number of runs and `coverage.tsv` for the settings. PROBE compares each one-setting change against the standard and estimates variation from up to 16 balanced pipelines per workflow. Only standard pipelines get two half-read controls. Baseline-only runs skip the controls. Check retention and any known mock against the [validation record](docs/validation.md). Stress tests stay separate.
 
 The paired-read default includes **DADA2, UNOISE, OTU, Swarm, mothur and Deblur**. Restrict it explicitly with `--only DADA2 UNOISE OTU`. Before execution PROBE checks local programs and references for the selected workflows. It downloads nothing. Inspect `workflow_levels.tsv` for each setting's tier, source status and URL. `--include-candidates` adds separate comparisons outside the main estimates. See [requirements and inputs](docs/sensitivity.md#what-runs) and the [Part 1 settings](docs/PROBE-plan.md#part-1-settings-for-every-step-and-workflow).
 
@@ -84,7 +84,7 @@ Add `groups.tsv` and `--case treated --control baseline` to the analysis for a t
 | --- | --- |
 | How large are individual pipeline differences? | `effect_points.tsv` and `merged_effect_points.tsv` |
 | How much variation occurs between workflows? | `workflow_shares.tsv` and `workflow_distances.tsv` |
-| Which settings matter within a workflow? | Select that workflow and compare share, matched change and split noise |
+| Which settings matter within a workflow? | Select that workflow and compare shares and matched changes. Check sampling variation on the standard pipeline |
 | Does the leading setting depend on a single option? | `workflow_omissions.tsv` |
 | Which runs failed or lost a sample? | `run_status.tsv` and `workflow_status.tsv` |
 | Where did disappearing features go? | `read_fates.tsv` when trace evidence exists. Counts alone cannot establish destinations. |

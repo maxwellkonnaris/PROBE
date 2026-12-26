@@ -105,7 +105,8 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
         rows = [
             r
             for r in design
-            if r["dataset"] == d and r["role"] in ("choice", "half1", "half2")
+            if r["dataset"] == d
+            and r["role"] in ("choice", "matched", "half1", "half2")
         ]
         totals = {}
         abundance = Counter()
@@ -196,6 +197,7 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
         "cell_variability",
         "sample_depth",
         "workflow_shares",
+        "standard_splits",
         "workflow_distances",
         "effect_points",
         "workflow_omissions",

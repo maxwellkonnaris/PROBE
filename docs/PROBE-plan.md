@@ -38,7 +38,7 @@ OTU, Swarm and Deblur, not a filter on the finished table.
 
 ## Part 1. Settings for every step and workflow
 
-The first value is the standard one. "(candidate)" marks thin support.
+The first retained main value is the standard one. "(candidate)" marks thin support.
 
 ### Steps shared by all six workflows
 
@@ -54,8 +54,7 @@ The first value is the standard one. "(candidate)" marks thin support.
 Apply the last four to the saved table of each pipeline, in the same way for every
 workflow. Never rerun a workflow for them.
 
-mothur now always removes Archaea, chloroplasts, mitochondria, eukaryotes and
-unknowns. Take that out of the mothur code and use the shared non-target step.
+mothur uses the shared non-target step after counting.
 Never remove Archaea unless the user asks.
 
 ### DADA2
@@ -251,7 +250,38 @@ Rules
 - Write a coverage table with one row per step and one column per workflow. Each
   cell gives the settings compared, or "not varied" with the reason.
 
-Tests
+### Plan and execution
+
+- In `design.tsv`, `choice` is the mixed set. The `comparison` column marks
+  the standard and names the step in each one-change comparison. A row
+  serving both purposes is executed once. Comparison-only rows use
+  `matched`. Candidate and forward-only comparisons stay separate.
+- The saved seed and workflow name determine the draw. Remove unavailable
+  and infeasible levels first. Split rows sharing the same choices so far
+  evenly among the next step's values. This gives unique configurations,
+  with level counts differing by at most one for the eligible product.
+- Use finished mixed rows for means, SDs and variance shares. For a setting
+  change, compare each alternative with the standard. Skip failed pairs.
+- Run just one complementary pair of half-read controls per workflow, at
+  its standard settings. Save the results in `standard_splits.tsv`. They
+  estimate sampling variation at the standard only. Leave per-setting
+  noise shares empty. Baseline-only plans and `--no-workflow-splits` omit
+  these controls.
+- Before execution, print the planned runs per workflow, overlap between
+  the two sets, reuse of native results and a rough serial time budget.
+  Save these with the seed in `workflow_plan.tsv`. The initial estimate
+  allows 10 seconds plus 1 second per 10,000 fragments per native run,
+  and 2 seconds per output. It is an uncalibrated planning assumption.
+  Progress uses elapsed time once runs finish.
+- `coverage.tsv` lists each step across all six workflows. A fixed or
+  unavailable step gives its reason. Missing dependencies appear in
+  `requirements.tsv` during planning.
+- Store intermediates under `stages/` within the output folder. Record
+  SHA-256 hashes of inputs and settings and reuse counts in `stages.tsv`.
+  Reuse is local to this execution. The native mothur batch is one stage.
+
+### Tests for Part 2
+
 - Each setting's count in the mixed set differs by at most 1 within a step, unless
   invalid combinations prevent it. Print any exception.
 - The same seed gives the same set.
