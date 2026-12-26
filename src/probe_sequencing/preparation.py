@@ -18,7 +18,7 @@ def tool_version(name):
     return (result.stdout or result.stderr).strip().splitlines()[0]
 
 
-def trim(folder, tmp, threads):
+def trim(folder, tmp, threads, mode="discard:0.1"):
     tool_version("cutadapt")
     primers = [
         r["primer"].strip().upper()
@@ -36,7 +36,9 @@ def trim(folder, tmp, threads):
         )
         args = [
             "cutadapt",
-            "--discard-untrimmed",
+            *(["--discard-untrimmed"] if mode.startswith("discard") else []),
+            "--error-rate",
+            mode.split(":")[1],
             "--minimum-length",
             1,
             "--cores",

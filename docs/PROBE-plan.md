@@ -1,0 +1,285 @@
+# PROBE: vary every step in all six workflows
+
+This file replaces the earlier PROBE plan. Parts 0 and 1 of that plan are done.
+Work on `feature/descriptive-results`.
+
+Do one part at a time, in order. After each part: run the tests, commit, push and
+stop, so it can be checked. Do not change the report layout. That comes later.
+
+## Goal
+
+For one 16S dataset, measure how much the cleaned count matrix, and the results
+that use it, change across reasonable preprocessing choices. The answer is for
+the dataset the user supplies, not a general claim.
+
+## Terms
+
+- Workflow: DADA2, UNOISE, OTU, Swarm, mothur or Deblur. All six are in the main
+  comparison.
+- Step: one stage between the FASTQ files and the cleaned count matrix.
+- Setting: one value for a step.
+- Standard pipeline: a workflow with the first setting of every step.
+- Main setting: has an explicit source or source status. Used in every result.
+- Candidate: support is still thin. Listed in the plan output, off by default,
+  switched on with `--include-candidates`, and never mixed into the main results.
+
+## Out of scope
+
+- Removing features from the finished table by abundance or prevalence. Remove
+  this as a varied step, and keep every feature.
+- Rarefaction, normalization and the choice of differential abundance method. Keep
+  these fixed.
+- Reference-only clustering.
+
+The minimum abundance used while making features stays in. It is part of UNOISE,
+OTU, Swarm and Deblur, not a filter on the finished table.
+
+---
+
+## Part 1. Settings for every step and workflow
+
+The first value is the standard one. "(candidate)" marks thin support.
+
+### Steps shared by all six workflows
+
+| Step | Settings | When it applies |
+|---|---|---|
+| Primers | Cutadapt, error 0.1, drop reads without a primer; keep reads without a primer; error 0.2 (candidate) | Primers are supplied and still in the reads |
+| Merged length | No check; keep only the user's expected range | The user gives a range. mothur always needs its own limit, see below |
+| Non-target | Remove chloroplasts and mitochondria; keep all; also remove eukaryotes and unassigned | A taxonomy reference is supplied |
+| Contaminants | decontam 0.1; decontam 0.5 | Negative controls are named |
+| Reads from other samples | No correction; UNCROSS2 with f = 0.01 (unique dual indexes), 0.03 (combinatorial) or 0.05 (single) | The user states the index design. Run per sequencing run |
+| Near-duplicates | None; LULU at its defaults | Always |
+
+Apply the last four to the saved table of each pipeline, in the same way for every
+workflow. Never rerun a workflow for them.
+
+mothur now always removes Archaea, chloroplasts, mitochondria, eukaryotes and
+unknowns. Take that out of the mothur code and use the shared non-target step.
+Never remove Archaea unless the user asks.
+
+### DADA2
+
+| Step | Settings |
+|---|---|
+| Cut length | PROBE's quality-based cut; 20 bases shorter; 20 bases longer. Skip any that leave under 20 bases of overlap, or are longer than the reads |
+| Expected errors (forward:reverse) | 2:2; 1:1; 2:5; 2:8 |
+| truncQ | 2; 11 |
+| Merging | minOverlap 12, maxMismatch 0; minOverlap 20 |
+| Error model | One per sequencing run. Standard model, or `makeBinnedQualErrfun` when the scores are binned and the installed DADA2 has it. If it is missing, warn. This is not varied |
+| Samples | Independent; pseudo; pooled |
+| Chimera method | Consensus for independent and pseudo; pooled for pooled. Not varied alone |
+| minFoldParentOverAbundance | R default (1.5 for consensus, 2 for pooled); 1; 4 |
+
+Do not offer a fold above 4 in the main comparison. DADA2's developer advises
+against it.
+
+### UNOISE and OTU
+
+| Step | UNOISE | OTU |
+|---|---|---|
+| Merge mismatches | 10; 5; 30 | 10; 5; 30 |
+| Expected errors | 1; 0.5; 0.01 per base | 1; 0.5; 0.01 per base |
+| Minimum abundance | 8; 4; 10 | 2; 8 (candidate) |
+| Identity | Exact | 97%; 99% |
+| Chimeras | uchime3_denovo; then also uchime_ref | uchime_denovo; then also uchime_ref |
+| Reads mapped back | All merged reads at 97%; filtered reads only; all merged reads at 100% (candidate) | All merged reads at the cluster identity; filtered reads only |
+
+Counted abundance is pooled over all samples. Alpha stays at 2.
+
+### Swarm
+
+| Step | Settings |
+|---|---|
+| Merge mismatches | 10; 5; 30 |
+| Quality | Its own rule: expected error per base at most 0.0002 for the seed. Not varied |
+| Distance | 1. Not varied |
+| Fastidious | On (recommended); off (tool default) |
+| Cluster support | At least 3 reads or 2 samples; keep all clusters |
+| Chimeras | uchime_denovo; then also uchime_ref |
+
+### mothur
+
+| Step | Settings |
+|---|---|
+| Ambiguous bases | 0. Not varied |
+| Longest repeat of one base (maxhomop) | 8; 12 |
+| Longest merged read, alignment start and end | From `mothur.tsv`. Not varied |
+| Pre-clustering differences | 1 per 100 bases of the amplicon, rounded, so 2 for V4; one fewer (candidate); one more (candidate) |
+| Chimeras | chimera.vsearch dereplicate=t (official tutorial); dereplicate=f (mothur default) |
+| Clustering | OptiClust 0.03; 0.01 (candidate) |
+
+The current code uses 2 and 3 differences for every region. Replace that with the
+rule above.
+
+### Deblur
+
+| Step | Settings |
+|---|---|
+| Input | Merged pairs, joined with VSEARCH as in the UNOISE workflow |
+| Merge mismatches | 10; 5; 30 |
+| Quality | `quality-filter q-score` at its defaults, on merged reads. Not varied |
+| Trim length | The longest length that at least 90% of merged reads reach; 10 bases shorter (candidate) |
+| Minimum reads over all samples | 10; 1 (candidate) |
+| Minimum reads per sample | 2. Not varied |
+| Chimeras | Built in. Not varied |
+
+Move Deblur from "validation only" into the main comparison. The current code uses
+forward reads only. Keep that as a separate comparison, never in the main one,
+because it counts a different piece of the gene.
+
+Deblur cuts every sequence to one length, so its sequences can't equal the
+full-length ones. Compare it with the other workflows in three ways:
+- By sequence: cut the other workflows' sequences to the same length and add the
+  counts of sequences that become identical.
+- In the 97% view.
+- In the genus view.
+
+In the full-length sequence view, write "different length" for Deblur. Never write
+"not detected" or 0.
+
+### Missing programs
+
+All six is the default. If a program or reference file is missing, stop before the
+run and list what is missing and which workflow needs it. Continue without a
+workflow only when the user leaves it out with `--only`. State the workflows used
+next to every result.
+
+### Sources
+
+Save the source with each setting, in `workflow_levels.tsv`.
+
+| Setting | Source |
+|---|---|
+| DADA2 expected errors 2:2 and 2:5, pooling, consensus chimeras, expected length range | https://benjjneb.github.io/dada2/tutorial.html |
+| DADA2 expected errors 2:8 | https://rdrr.io/github/claraqin/neonMicrobe/f/vignettes/process-16s-sequences.Rmd |
+| DADA2 expected errors 1:1 | https://github.com/amoliverio/dada2_fiererlab |
+| truncQ 11, one error model per run | https://benjjneb.github.io/dada2/bigdata_paired.html |
+| Cut lengths 20 bases apart | DADA2's own two guides cut V4 reverse reads at 160 and 200: https://benjjneb.github.io/dada2/tutorial.html and https://benjjneb.github.io/dada2/bigdata_paired.html |
+| Fold 1 | https://docs.qiime2.org/2024.10/plugins/available/dada2/denoise-paired/ |
+| Fold 4, and not above | https://github.com/benjjneb/dada2/issues/2207 |
+| 10 merge mismatches, UNOISE minimum 8, chimera methods | https://manpages.debian.org/testing/vsearch/vsearch.1.en.html |
+| 5 merge mismatches | https://drive5.com/usearch/manual/merge_options.html |
+| 30 merge mismatches, expected errors 1, mapping all merged reads | https://pmc.ncbi.nlm.nih.gov/articles/PMC6964864/ |
+| Expected errors 0.5, reference chimera check after de novo | https://github.com/torognes/vsearch/wiki/VSEARCH-pipeline |
+| 0.01 errors per base, UNOISE minimum 10, mapping filtered reads | https://github.com/YongxinLiu/EasyAmplicon/blob/master/pipeline_en.sh |
+| UNOISE minimum 4, maxhomop 12 | https://www.australianmicrobiome.com/protocols/16sanalysisworkflow/ |
+| Mapping at 97% | https://drive5.com/usearch/manual/cmd_otutab.html |
+| 99% de novo OTUs | https://docs.qiime2.org/2024.10/tutorials/otu-clustering/ |
+| Swarm settings | https://github.com/frederic-mahe/swarm/wiki/Fred%27s-metabarcoding-pipeline |
+| mothur standard settings | https://mothur.org/wiki/miseq_sop/ |
+| mothur dereplicate=f | https://mothur.org/wiki/chimera.vsearch/ |
+| Deblur on merged pairs | https://docs.qiime2.org/2024.10/tutorials/read-joining/ |
+| Deblur minimums | https://docs.qiime2.org/2024.10/plugins/available/deblur/denoise-16S/ |
+| decontam 0.1 and 0.5 | https://benjjneb.github.io/decontam/vignettes/decontam_intro.html |
+| UNCROSS2 values by index design | https://pipecraft2-manual.readthedocs.io/en/latest/postprocessing.html |
+| LULU defaults | https://github.com/tobiasgf/lulu |
+
+### Part 1 source rules
+
+Keep these three settings in the main comparison with source `PROBE rule`.
+They are design choices, not published recommendations.
+
+- The quality-based DADA2 cut and its ±20-base alternatives depend on the
+  dataset. The two guides use 160 and 200 reverse bases. Require at least 20
+  bases of expected overlap and never extend beyond available read lengths.
+- Deblur uses the longest length reached by at least 90% of merged reads.
+- Swarm may keep all clusters after its fixed seed quality check.
+
+Record source status separately from the URL in workflow_levels.tsv. When an
+accessible page does not support a value, move it to candidate unless it is
+the standard. Retain an unsupported standard with source `source needed`.
+For an inaccessible page, preserve the planned tier and write `source not checked`.
+List these cases and what could be verified after the part. Continue unless
+a decision is indispensable.
+
+#### Part 1 source review
+
+- DADA2's tutorial gives an overlap allowance after trimming. It does not
+  specify a 20-base `mergePairs` argument. That alternative is a candidate.
+- The mothur SOP removes Archaea too. The extended screen that keeps Archaea
+  is a candidate. The SOP uses two pre-clustering differences for V4. The
+  general rounding rule stays standard with `source needed`.
+- The four linked QIIME 2 pages for fold 1, 99% OTUs, joined reads and Deblur
+  minimums were unavailable. The affected values keep their original tiers
+  with `source not checked`. The Deblur trim rule is independent of those links.
+- The original candidates stay outside the main results. They cover Cutadapt
+  error 0.2, UNOISE recruitment at 100%, OTU minimum 8, adjacent mothur
+  pre-clustering differences, OptiClust 0.01, a ten-base shorter Deblur cut
+  and Deblur minimum 1.
+
+### Tests for Part 1
+
+- Every main setting has a source. A main setting without one is rejected.
+- Candidates are absent unless `--include-candidates` is given.
+- Standard DADA2, UNOISE and OTU counts on the existing test data don't change,
+  except where this file changes a standard value. List those cases.
+- After the mothur change, Archaea are kept unless removal is asked for.
+- A Deblur sequence that equals the start of a full-length sequence is matched to
+  it, and two sequences that become identical have their counts added.
+- With any one of the six programs missing, the run stops and names it.
+
+---
+
+## Part 2. Which pipelines to run
+
+Testing every combination isn't possible. For each workflow run:
+
+1. The standard pipeline.
+2. The standard pipeline with one setting changed, once for each other setting.
+   This gives the effect of each step.
+3. A mixed set of 16 pipelines, or fewer if fewer exist. Choose it with a saved
+   seed so that each setting of a step appears about equally often. This
+   shows whether a step's effect depends on the others.
+
+Rules
+- Use the mixed set, with the same number of pipelines from each workflow, for
+  every mean and SD. If a workflow has fewer than 16, weight the workflows equally.
+- Leave out invalid combinations before drawing the set.
+- Save each stage with a hash of its inputs and settings. Never run the same work
+  twice.
+- Before starting, print the runs per workflow, how many are reused, and the
+  estimated time.
+- Write a coverage table with one row per step and one column per workflow. Each
+  cell gives the settings compared, or "not varied" with the reason.
+
+Tests
+- Each setting's count in the mixed set differs by at most 1 within a step, unless
+  invalid combinations prevent it. Print any exception.
+- The same seed gives the same set.
+- A step whose settings are identical has an effect of exactly 0.
+- Every step in the coverage table is filled in for all six workflows.
+
+---
+
+## Part 3. What to save for each dataset
+
+| Output | For each feature and sample |
+|---|---|
+| Detected | Share of pipelines that find it |
+| Sampled count | Mean and SD, with each pipeline's sampling depth |
+| Estimated relative abundance | Mean and SD |
+| Differential abundance (per feature) | Share of pipelines with the same direction, and share where it is significant |
+
+- Calculate within each sample first. Never pool samples before calculating a
+  variance.
+- Split each variance into within workflows (same workflow, different settings)
+  and between workflows. The two parts add up to the whole.
+- Save the count table before and after the cleanup steps.
+- Keep "not detected", "can't be compared" and "not run" as three different values.
+
+Test with made-up counts: workflow A gives 100 and 110, workflow B gives 60 and
+50. The mean is 80, the within part 25, the between part 625 and the sum 650.
+
+---
+
+## Part 4. Targeted question, kept separate
+
+Add one command that asks: what changes if read pairs are merged before DADA2
+instead of after? Reuse the code from the step swaps. QIIME 2's guide advises
+against merging first, but published studies do it.
+
+Save it in its own folder with its own table. It never enters the plan, means, SDs
+or findings of the main comparison.
+
+Test: running it leaves every main output file unchanged.

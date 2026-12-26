@@ -702,7 +702,7 @@ def sensitivity(
     da_draws=128,
     gamma=0.5,
     joint=False,
-    max_pipelines=360,
+    max_pipelines=None,
     finding_draws=None,
     matched_runs=20,
     workflows=False,
@@ -712,6 +712,11 @@ def sensitivity(
     swarm=False,
     mothur=False,
     deblur=False,
+    include_candidates=False,
+    deblur_forward=False,
+    length_range=None,
+    index_design=None,
+    remove_archaea=False,
     no_workflow_splits=False,
     verified_genus=None,
     null_splits=None,
@@ -720,6 +725,8 @@ def sensitivity(
     dataset_name=None,
     block_name=None,
 ):
+    if max_pipelines is None:
+        max_pipelines = 4096 if workflows or only else 360
     limit = reads_per_sample
     reads_per_sample = 5000 if limit is None else limit
     opts = dict(
@@ -877,24 +884,45 @@ def sensitivity(
                 "Plan and overlap options apply only to workflow FASTQ inputs"
             )
         if not precomputed:
-            selected = wf.selection(only, dada2, vsearch, swarm, mothur, deblur)
+            selected = wf.selection(only)
             if only is not None:
                 opts["only"] = selected
             dada2 = "DADA2" in selected
             vsearch = "UNOISE" in selected or "OTU" in selected
             swarm, mothur, deblur = (w in selected for w in wf.NAMES[3:])
         joint = True
-        if deblur and not (vsearch or dada2 or swarm or mothur):
-            no_workflow_splits = True
-            if case:
-                raise ValueError(
-                    "Deblur is validation only. Select a primary workflow for ALDEx3."
+        if (
+            any(
+                (
+                    include_candidates,
+                    deblur_forward,
+                    index_design,
+                    length_range,
+                    remove_archaea,
                 )
+            )
+            and precomputed
+        ):
+            raise ValueError("New workflow settings require FASTQ inputs.")
+        if length_range and (
+            not re.fullmatch(r"[1-9][0-9]*:[1-9][0-9]*", length_range)
+            or int(length_range.split(":")[0]) > int(length_range.split(":")[1])
+        ):
+            raise ValueError("Use --length-range MIN:MAX with positive ordered bounds.")
+        if deblur_forward and not deblur:
+            raise ValueError("Select Deblur for --deblur-forward.")
+        if baseline_only and (include_candidates or deblur_forward):
+            raise ValueError("--baseline-only excludes extra comparisons.")
         opts.update(
             workflows=True,
             joint=True,
             plan_only=plan_only,
             baseline_only=baseline_only,
+            include_candidates=include_candidates,
+            deblur_forward=deblur_forward,
+            length_range=length_range,
+            index_design=index_design,
+            remove_archaea=remove_archaea,
             swarm=swarm,
             mothur=mothur,
             deblur=deblur,
@@ -904,7 +932,19 @@ def sensitivity(
             dada2=dada2,
             reads_per_sample=None,
         )
-    elif amplicon_length or plan_only or no_workflow_splits or baseline_only:
+    elif any(
+        (
+            amplicon_length,
+            plan_only,
+            no_workflow_splits,
+            baseline_only,
+            include_candidates,
+            deblur_forward,
+            length_range,
+            index_design,
+            remove_archaea,
+        )
+    ):
         raise ValueError("Use --workflows with --amplicon-length or --plan-only")
     if precomputed and (steps or vsearch or dada2):
         raise ValueError("Use the supplied design without FASTQ options")
@@ -925,8 +965,12 @@ def sensitivity(
     if workflows and not precomputed:
         from tempfile import TemporaryDirectory
 
-        from . import preparation
+        from . import cleanup, preparation
 
+        if (folder / "primers.tsv").is_file() and not shutil.which("cutadapt"):
+            if plan_only:
+                raise ValueError(", ".join(selected) + " need cutadapt for primers.tsv")
+            cleanup.preflight(folder, selected, [], opts, list(reads.inventory(folder)))
         scratch = TemporaryDirectory() if (folder / "primers.tsv").exists() else None
         libs = (
             preparation.trim(folder, Path(scratch.name), threads) if scratch else None
@@ -946,6 +990,7 @@ def sensitivity(
                     dict(
                         design=design,
                         workflows=levels,
+                        workflow_levels=levels,
                         quality_bins=quality,
                         sampling=inventory,
                     ),
@@ -954,10 +999,11 @@ def sensitivity(
                     ],
                     opts,
                 )
+        cleanup.preflight(folder, selected, levels, opts, libs)
     env = runtime(
         {
             **opts,
-            "vsearch": vsearch or swarm or mothur,
+            "vsearch": vsearch or swarm or mothur or deblur,
             "dada2": dada2
             or bool(
                 workflows
@@ -1003,17 +1049,26 @@ def sensitivity(
                     raise ValueError(
                         "Workflow imports require workflow and reason for each run"
                     )
-                if any(wf.is_deblur(r) and r["role"] != "stress" for r in design):
-                    raise ValueError(
-                        "Deblur is validation only. Use role stress for its full runs and omit its split controls."
-                    )
+                for row in design:
+                    if wf.is_deblur(row) and row["role"] != "stress":
+                        deblur_input = json.loads(row["configuration"]).get("input")
+                        if isinstance(deblur_input, list) and deblur_input[-1:] == [
+                            "forward"
+                        ]:
+                            raise ValueError(
+                                "Use role stress for forward-only Deblur comparisons."
+                            )
                 shutil.copyfile(folder / "counts.tsv", root / "native_counts.tsv")
             truth = {}
         elif workflows:
             tables.write_rows(root / "planned.tsv", design)
             tables.write_rows(root / "workflows.tsv", levels)
             matrices, tracking, mappings, errors = wf.execute(
-                libs, design, {**opts, "study_folder": folder}, inventory, traces
+                libs,
+                design,
+                {**opts, "study_folder": folder, "output_root": root},
+                inventory,
+                traces,
             )
             if scratch:
                 scratch.cleanup()
@@ -1032,6 +1087,10 @@ def sensitivity(
         if workflows:
             from . import diagnostics
 
+            if any(wf.is_deblur(r) for r in design) and matrices:
+                tables.write_rows(
+                    root / "full_length_counts.tsv", wf.full_length(design, matrices)
+                )
             native_hashes = {
                 r["run"]: r["sha256"]
                 for r in diagnostics.fingerprints(design, matrices)
@@ -1273,8 +1332,19 @@ def sensitivity(
         sections["blocks"] = [
             dict(dataset=d, sample=s, block=b) for (d, s), b in blocks.items()
         ]
+        owners = {r["run"]: r["workflow"] for r in design} if workflows else {}
         for name, rows in sections.items():
             if rows:
+                if workflows and name in (
+                    "run_status",
+                    "genus_status",
+                    "sample_metrics",
+                    "step_reads",
+                    "counts",
+                    "feature_map",
+                    "count_hashes",
+                ):
+                    rows = (dict(r, workflow=owners[r["run"]]) for r in rows)
                 tables.write_rows(root / (name + ".tsv"), rows)
         if workflows:
             diagnostics.write_matrices(root, sections)
@@ -1327,6 +1397,10 @@ def sensitivity(
         warnings = []
         if workflows:
             selected = {r["workflow"] for r in design if r["role"] == "choice"}
+            if (root / "dada2_model_warnings.tsv").is_file():
+                warnings.append(
+                    "DADA2 used standard error estimation where adjacent quality bins were unavailable. See dada2_model_warnings.tsv."
+                )
             for row in records(
                 folder, "noise_validation.tsv", "workflow pool outcome status"
             ):

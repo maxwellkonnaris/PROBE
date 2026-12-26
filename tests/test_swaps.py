@@ -92,7 +92,9 @@ def test_swaps_match_normal_counts_and_reuse_blocks(tmp_path):
             )
         )
     base = tmp_path / "normal"
-    sensitivity.sensitivity(base, src, workflows=True, vsearch=True, baseline_only=True)
+    sensitivity.sensitivity(
+        base, src, workflows=True, only=["UNOISE", "OTU"], baseline_only=True
+    )
     out = tmp_path / "swaps"
     info = swaps.swaps(base, src, out)
     assert info["pairs"] == 1 and info["blocks_built"] > 0

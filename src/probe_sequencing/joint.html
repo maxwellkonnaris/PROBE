@@ -695,9 +695,9 @@ function workflowView(d,pick,reset){
    $("evidence").textContent="Review native counts and read retention in Details.";
    $("action").textContent="";
  }
- const view=runs.filter(r=>w==="All"||r.workflow===w||r.workflow==="Deblur");
+ const view=runs.filter(r=>w==="All"||r.workflow===w);
  const levels=(p.workflow_levels||[]).filter(r=>w==="All"||r.workflow===w);
- const declared=levels.map(r=>({...r,usage:r.tier==="validation"?"Validation only":r.tier==="stress"?"Stress only":levels.filter(x=>x.workflow===r.workflow&&x.setting===r.setting&&x.tier==="main").length>1?"Varied":"Fixed"}));
+ const declared=levels.map(r=>({...r,usage:r.tier==="candidate"?"Candidate":r.tier==="comparison"?"Separate comparison":r.tier==="stress"?"Stress only":levels.filter(x=>x.workflow===r.workflow&&x.setting===r.setting&&x.tier==="main").length>1?"Varied":"Fixed"}));
  const stable=pick("stable");
  if(report.settings.case){
    const finished=main.filter(r=>r.status==="finished").length;

@@ -11,54 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import reads, tables
-from .workflows import invoke
-
-SOURCES = {
-    "Swarm": "https://github.com/frederic-mahe/swarm/wiki/Fred%27s-metabarcoding-pipeline",
-    "mothur": "https://mothur.org/wiki/miseq_sop/",
-    "Deblur": "https://amplicon-docs.qiime2.org/en/latest/references/plugins/deblur/",
-}
-
-
-def configure(opts, paired, typical, folder, enabled, stress, lengths):
-    if opts.get("swarm"):
-        enabled["Swarm"] = {
-            "fastidious": (
-                ["on", "off"],
-                "Distance 1 with or without grafting. Keep seeds with minimum expected error per base ≤0.0002 and clusters with ≥3 reads or ≥2 samples.",
-            )
-        }
-    if opts.get("mothur"):
-        if not paired:
-            raise ValueError("The mothur MiSeq workflow requires paired reads.")
-        if not opts.get("plan_only"):
-            mothur_settings(folder)
-        enabled["mothur"] = {
-            "diffs": (
-                ["2", "3"],
-                "V4 SOP pre-clustering and a one-substitution sensitivity check.",
-            )
-        }
-    if opts.get("deblur"):
-        shortest = min(max(pair[0] for pair in sizes) for sizes in lengths)
-        cut = min(typical[0], shortest)
-        cuts = [str(n) for n in (cut, cut - 10) if n >= 50]
-        if not cuts:
-            raise ValueError("Deblur requires at least 50 usable forward bases.")
-        enabled["Deblur"] = {
-            "trim_length": (
-                cuts,
-                "Forward read median quality cut and a ten-base margin.",
-            ),
-            "min_reads": (["10"], "QIIME 2 minimum across samples."),
-        }
-        stress.append(
-            (
-                "Deblur",
-                "min_reads",
-                ("1", "Relax the minimum across samples.", SOURCES["Deblur"]),
-            )
-        )
+from .workflows import invoke, reference_screen, screen_length
 
 
 def versions(opts):
@@ -102,7 +55,8 @@ def fasta(path):
 ERROR_PROB = tuple(10 ** ((33 - code) / 10) for code in range(127))
 
 
-def prepare_swarm(libs, opts, tmp):
+def prepare_swarm(libs, opts, tmp, cfg=None):
+    cfg = cfg or {}
     pooled = Counter()
     best_error = {}
     samples = {}
@@ -120,6 +74,8 @@ def prepare_swarm(libs, opts, tmp):
                     path,
                     "--reverse",
                     lib["Fastq2"],
+                    "--fastq_maxdiffs",
+                    cfg.get("max_diffs", "10"),
                     "--fastqout",
                     merged,
                     "--threads",
@@ -127,7 +83,7 @@ def prepare_swarm(libs, opts, tmp):
                 ],
                 tmp,
             )
-            path = merged
+            path = screen_length(merged, cfg)
             stages[name]["merged"] = (
                 sum(1 for _ in reads.records(path)) if path.stat().st_size else 0
             )
@@ -169,7 +125,7 @@ def swarm_seeds(pooled, cfg, opts, tmp):
 
 
 def swarm(libs, cfg, opts, tmp, assign):
-    pooled, best_error, samples, stages = prepare_swarm(libs, opts, tmp)
+    pooled, best_error, samples, stages = prepare_swarm(libs, opts, tmp, cfg)
     counts = {s: Counter() for s in samples}
     if not pooled:
         return counts, stages
@@ -186,7 +142,7 @@ def swarm(libs, cfg, opts, tmp, assign):
         ],
         tmp,
     )
-    seeds = fasta(tmp / "clean.fa")
+    seeds = fasta(tmp / reference_screen(cfg, opts, tmp))
     mapping = {}
     for line in (tmp / "clusters").read_text().splitlines():
         members = [v.split(";")[0] for v in line.split()]
@@ -213,7 +169,11 @@ def swarm(libs, cfg, opts, tmp, assign):
                 del row[target]
         stage["seed_quality"] = sum(row.values())
         for target in list(row):
-            if totals[target] < 3 and spread[target] < 2:
+            if (
+                cfg.get("support") != "all"
+                and totals[target] < 3
+                and spread[target] < 2
+            ):
                 del row[target]
         stage["cluster_support"] = sum(row.values())
         if assign and row:
@@ -224,12 +184,77 @@ def swarm(libs, cfg, opts, tmp, assign):
     return counts, stages
 
 
+def coverage_cut(lengths):
+    required = (9 * sum(lengths.values()) + 9) // 10
+    seen = 0
+    for length, n in sorted(lengths.items(), reverse=True):
+        seen += n
+        if seen >= required:
+            return length
+    raise ValueError("No merged reads available for Deblur")
+
+
 def deblur(libs, cfg, opts, tmp):
+    paths = []
+    lengths = Counter()
+    stages = {}
+    for i, lib in enumerate(libs):
+        sample = lib["Accession"]
+        stages[sample] = {}
+        path = Path(lib["Fastq1"])
+        if cfg.get("input") == "merged":
+            path = tmp / f"merged{i}.fq"
+            invoke(
+                [
+                    "vsearch",
+                    "--fastq_mergepairs",
+                    lib["Fastq1"],
+                    "--reverse",
+                    lib["Fastq2"],
+                    "--fastqout",
+                    path,
+                    "--fastq_minovlen",
+                    10,
+                    "--fastq_maxdiffs",
+                    cfg["max_diffs"],
+                    "--fastq_qmax",
+                    93,
+                    "--threads",
+                    opts["threads"],
+                ],
+                tmp,
+            )
+            path = screen_length(path, cfg)
+        if cfg["trim_length"].startswith("90%"):
+            size = (
+                Counter(len(seq) for _, seq, _ in reads.records(path))
+                if path.stat().st_size
+                else Counter()
+            )
+            if not size:
+                raise ValueError(f"No reads for Deblur in {sample}")
+            if cfg["input"] == "merged":
+                stages[sample]["merged"] = sum(size.values())
+            lengths.update(size)
+        paths.append(str(path.resolve()))
+    cut = cfg["trim_length"]
+    if lengths:
+        key = tuple(
+            cfg.get(k) for k in ("primers", "input", "max_diffs", "merged_length")
+        )
+        cut = opts.setdefault("deblur_cuts", {}).setdefault(key, coverage_cut(lengths))
+        cut -= 10 if cfg["trim_length"].endswith("-10") else 0
+        if cut <= 0:
+            raise ValueError("Deblur cut must be positive")
+        opts.setdefault("trim_log", []).append(
+            dict(run=opts.get("run", ""), input=cfg["input"], trim_length=cut)
+        )
+
     names = {f"S{i}": lib["Accession"] for i, lib in enumerate(libs)}
     tables.write_rows(
         tmp / "manifest.tsv",
         (
-            {"sample-id": f"S{i}", "absolute-filepath": lib["Fastq1"]}
+            {"sample-id": f"S{i}", "absolute-filepath": paths[i]}
             for i, lib in enumerate(libs)
         ),
     )
@@ -265,7 +290,7 @@ def deblur(libs, cfg, opts, tmp):
         "--i-demultiplexed-seqs",
         "filtered.qza",
         "--p-trim-length",
-        cfg["trim_length"],
+        cut,
         "--p-min-reads",
         cfg["min_reads"],
         "--p-min-size",
@@ -307,11 +332,11 @@ def deblur(libs, cfg, opts, tmp):
                     raise ValueError("Deblur must return nonnegative integer counts")
                 if value:
                     counts[names[s]][seqs[feature]] += int(value)
-    return counts, {s: {} for s in counts}
+    return counts, stages
 
 
 def mothur_settings(folder):
-    for name in ["mothur.tsv", "alignment.fasta.gz", "train.fasta", "train.tax"]:
+    for name in ["mothur.tsv", "alignment.fasta.gz"]:
         if not (folder / name).is_file():
             raise ValueError(
                 f"Missing {name} for the mothur MiSeq workflow. See docs/sensitivity.md"
@@ -352,8 +377,12 @@ def mothur(libs, cfg, opts, tmp, folder):
         (tmp / "alignment.fasta").open("wb") as out,
     ):
         shutil.copyfileobj(src, out)
-    for name in ["train.fasta", "train.tax"]:
-        shutil.copyfile(folder / name, tmp / name)
+    minlen = ""
+    if cfg.get("merged_length", "off") != "off":
+        low, high = map(int, cfg["merged_length"].split(":"))
+        minlen = f",minlength={low}"
+        limit = min(limit, high)
+    cutoff = cfg["cutoff"]
     names = {}
     with (tmp / "study.files").open("w") as files:
         for i, lib in enumerate(libs):
@@ -366,19 +395,17 @@ def mothur(libs, cfg, opts, tmp, folder):
     commands = [
         f"set.seed(seed={opts['seed']})",
         f"make.contigs(file=study.files,processors={opts['threads']})",
-        f"screen.seqs(fasta=current,count=current,maxambig=0,maxlength={limit},maxhomop=8)",
+        f"screen.seqs(fasta=current,count=current,maxambig=0,maxlength={limit},maxhomop={cfg['maxhomop']}{minlen})",
         "unique.seqs(fasta=current,count=current)",
         "align.seqs(fasta=current,reference=alignment.fasta)",
         f"screen.seqs(fasta=current,count=current,start={start},end={end})",
         "filter.seqs(fasta=current,vertical=T,trump=.)",
         "unique.seqs(fasta=current,count=current)",
         f"pre.cluster(fasta=current,count=current,diffs={int(cfg['diffs'])})",
-        f"chimera.vsearch(fasta=current,count=current,dereplicate=t,vsearch={Path(shutil.which('vsearch')).resolve()})",
-        "classify.seqs(fasta=current,count=current,reference=train.fasta,taxonomy=train.tax)",
-        "remove.lineage(fasta=current,count=current,taxonomy=current,taxon=Chloroplast-Mitochondria-unknown-Archaea-Eukaryota)",
-        "dist.seqs(fasta=current,cutoff=0.03)",
-        "cluster(column=current,count=current,cutoff=0.03,method=opti)",
-        "make.shared(list=current,count=current,label=0.03)",
+        f"chimera.vsearch(fasta=current,count=current,dereplicate={cfg['dereplicate']},vsearch={Path(shutil.which('vsearch')).resolve()})",
+        f"dist.seqs(fasta=current,cutoff={cutoff})",
+        f"cluster(column=current,count=current,cutoff={cutoff},method=opti)",
+        f"make.shared(list=current,count=current,label={cutoff})",
         "get.oturep(list=current,count=current,fasta=current,method=abundance)",
     ]
     (tmp / "commands.batch").write_text("\n".join(commands) + "\n")
@@ -419,7 +446,6 @@ def mothur(libs, cfg, opts, tmp, folder):
         ("aligned", "*.unique.good.filter.count_table"),
         ("preclustered", "*.precluster.count_table"),
         ("nonchimeric", "*.denovo.vsearch.count_table"),
-        ("lineage_screened", "*.vsearch.pick.count_table"),
     ]:
         path = next(tmp.glob(suffix), None)
         if path:

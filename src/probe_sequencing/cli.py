@@ -108,10 +108,11 @@ def register(cmd):
         "--demo -o step-review",
     )
     joint_options(c)
+    c.set_defaults(max_pipelines=None)
     c.add_argument(
         "--workflows",
         action="store_true",
-        help="Compare complete, primer-free DADA2, UNOISE and OTU workflows. Uses all reads and requires local tools.",
+        help="Compare all six workflows. Use --only to restrict the selection.",
     )
     c.add_argument(
         "--only",
@@ -141,7 +142,28 @@ def register(cmd):
     c.add_argument(
         "--deblur",
         action="store_true",
-        help="Run QIIME 2 Deblur for validation only. Excluded from main estimates and findings.",
+        help="Include merged-pair QIIME 2 Deblur (already included by default).",
+    )
+    c.add_argument(
+        "--include-candidates",
+        action="store_true",
+        help="Run candidates separately from the main comparisons.",
+    )
+    c.add_argument("--index-design", choices=["unique-dual", "combinatorial", "single"])
+    c.add_argument(
+        "--length-range",
+        metavar="MIN:MAX",
+        help="Compare an inclusive merged length window with no extra screen.",
+    )
+    c.add_argument(
+        "--remove-archaea",
+        action="store_true",
+        help="Explicitly exclude Archaea using a taxonomy reference.",
+    )
+    c.add_argument(
+        "--deblur-forward",
+        action="store_true",
+        help="Also run a separate forward-only Deblur comparison.",
     )
     c.add_argument(
         "--baseline-only",

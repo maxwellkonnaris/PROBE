@@ -390,6 +390,8 @@ def runner(cache, libs, configs, opts):
                 lambda f: discover(f, filtered, b, cb, opts),
             )
         method = cc.get("chimera", "uchime_denovo")
+        if method == "by_pool":
+            method = "pooled" if cc["pool"] == "pooled" else "consensus"
         pc = cache.block(
             "C", [pb], method, lambda f: chimera(f, pb / "data", method, opts)
         )

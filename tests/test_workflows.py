@@ -143,7 +143,11 @@ def test_missing_main_result_keeps_surviving_configurations(tmp_path):
     shares = list(tables.rows(tmp_path / "out/workflow_shares.tsv"))
     assert {r["workflow"] for r in shares} == {"All", "one", "two"}
     assert float(shares[0]["variance"]) == pytest.approx(20.25)
-    x = next(r for r in tables.rows(tmp_path / "out/cell_variability.tsv") if r["feature"] == "X")
+    x = next(
+        r
+        for r in tables.rows(tmp_path / "out/cell_variability.tsv")
+        if r["feature"] == "X"
+    )
     assert float(x["count_mean"]) == 6.5
     assert float(x["count_variance"]) == 20.75
     assert json.loads(x["count_workflow_means"]) == {"one": 2, "two": 11}
@@ -286,29 +290,31 @@ def test_native_plan_checks_pair_geometry_without_running_tools(tmp_path, monkey
     assert all(r["source"] and r["reason"] for r in levels)
     assert {r["value"] for r in levels if r["setting"] == "truncation"} == {
         "80:80",
-        "90:90",
-        "0:0",
+        "100:100",
     }
-    assert [r["value"] for r in levels if r["setting"] == "minsize"] == ["8", "4"]
-    assert next(r for r in levels if r["value"] == "0:0")["tier"] == "stress"
+    assert [
+        r["value"]
+        for r in levels
+        if r["setting"] == "minsize" and r["workflow"] == "UNOISE"
+    ] == ["8", "4", "10"]
+    assert not any(r["role"] == "stress" for r in tables.rows(dest / "design.tsv"))
     assert {
         r["setting"]: r["value"]
         for r in levels
-        if r["setting"].startswith("assignment")
+        if r["setting"].startswith("assignment") and r["tier"] == "main"
     } == {"assignment_identity": "0.97", "assignment_search": "best"}
     assert reports.verify(dest)["verified"] > 0
     (src / "workflows.tsv").write_text(
         "workflow\tsetting\tvalue\treason\tsource\ttier\nUNOISE\talpha\t3\tcheck\tstudy plan\tstress\n"
     )
-    sensitivity.sensitivity(
-        tmp_path / "alternative",
-        src,
-        workflows=True,
-        amplicon_length=140,
-        plan_only=True,
-    )
-    runs = list(tables.rows(tmp_path / "alternative/design.tsv"))
-    assert len([r for r in runs if r["role"] == "stress"]) == 7
+    with pytest.raises(ValueError, match="Unsupported value"):
+        sensitivity.sensitivity(
+            tmp_path / "alternative",
+            src,
+            workflows=True,
+            amplicon_length=140,
+            plan_only=True,
+        )
 
 
 def test_typical_quality_and_stress_only(tmp_path):
@@ -321,7 +327,9 @@ def test_typical_quality_and_stress_only(tmp_path):
     inventory = []
     _, runs, levels, _ = workflows.plan(
         src,
-        dict(dada2=True, vsearch=False, amplicon_length=None, seed=3, max_pipelines=36),
+        dict(
+            dada2=True, vsearch=False, amplicon_length=None, seed=3, max_pipelines=4096
+        ),
         inventory,
     )
     assert [r["early_decline"] for r in inventory] == [True, False, False]
@@ -329,13 +337,13 @@ def test_typical_quality_and_stress_only(tmp_path):
         r["value"]
         for r in levels
         if r["setting"] == "truncation" and r["tier"] == "main"
-    ] == ["100", "90", "110"]
+    ] == ["100", "80", "120"]
     assert all(
         json.loads(r["configuration"])["truncation"][1] != "0"
         for r in runs
         if r["role"] != "stress"
     )
-    assert len([r for r in runs if r["role"] == "half1"]) == 36
+    assert len([r for r in runs if r["role"] == "half1"]) == 216
 
 
 def test_genus_collapses_different_labels_and_preserves_half_checks(tmp_path):
@@ -506,7 +514,7 @@ def test_additive_workflows_and_only(tmp_path, extra, capsys):
         assert {r["dataset"] for r in design} == {"Two wells"}
         return {r["workflow"] for r in design}
 
-    assert plan("full", **{extra.lower(): True}) == {"DADA2", "UNOISE", "OTU", extra}
+    assert plan("full", **{extra.lower(): True}) == set(workflows.NAMES)
     assert plan("subset", only=["otu", extra]) == {"OTU", extra}
     assert "Skipped: DADA2, UNOISE" in capsys.readouterr().err
     with pytest.raises(ValueError, match="Choose --only"):

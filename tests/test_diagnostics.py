@@ -177,15 +177,16 @@ def test_baseline_and_stress_roundtrip(tmp_path):
     stress = {
         (r["workflow"], r["setting"], r["value"])
         for r in levels
-        if r["tier"] == "stress"
+        if r["tier"] == "candidate"
     }
     assert stress == {
-        ("OTU", "singletons", "keep"),
-        ("UNOISE", "max_ee", "2"),
-        ("OTU", "max_ee", "2"),
-        ("DADA2", "truncation", "0:0"),
-        ("DADA2", "omega_a", "1e-20"),
-        ("DADA2", "detect_singletons", "on"),
+        ("DADA2", "min_overlap", "20"),
+        ("UNOISE", "assignment_identity", "1"),
+        ("OTU", "minsize", "8"),
+        ("mothur", "diffs", "1"),
+        ("mothur", "diffs", "3"),
+        ("mothur", "cutoff", "0.01"),
+        ("Deblur", "trim_length", "90%-10"),
         ("Deblur", "min_reads", "1"),
     }
     shutil.copyfile(tmp_path / "plan/workflows.tsv", folder / "workflows.tsv")
@@ -196,13 +197,9 @@ def test_baseline_and_stress_roundtrip(tmp_path):
     sensitivity.sensitivity(tmp_path / "base", folder, baseline_only=True, **opts)
     runs = list(tables.rows(tmp_path / "base/design.tsv"))
     assert len(runs) == 6
-    assert all(
-        r["role"] == ("stress" if r["workflow"] == "Deblur" else "choice") for r in runs
-    )
-    assert all(
-        r["role"] == "stress"
-        for r in tables.rows(tmp_path / "plan/design.tsv")
-        if r["workflow"] == "Deblur"
+    assert all(r["role"] == "choice" and r["baseline"] == "True" for r in runs)
+    assert not any(
+        r["role"] == "stress" for r in tables.rows(tmp_path / "plan/design.tsv")
     )
     for r in runs:
         if r["workflow"] in ("OTU", "UNOISE"):
@@ -297,6 +294,10 @@ def test_cutadapt_discards_untrimmed_pairs(tmp_path):
     assert lib["raw_fragments"] == 2
     (pair,) = reads.paired_records(lib["Fastq1"], lib["Fastq2"])
     assert all(r[1] == b"A" * 80 for r in pair)
+    keep = tmp_path / "keep"
+    keep.mkdir()
+    (lib,) = preparation.trim(src, keep, 1, "keep:0.1")
+    assert len(list(reads.paired_records(lib["Fastq1"], lib["Fastq2"]))) == 2
 
 
 @pytest.mark.skipif(not shutil.which("vsearch"), reason="needs vsearch")
@@ -312,7 +313,12 @@ def test_recruitment_does_not_filter_twice(tmp_path):
     for mapping, n in [("raw", 15), ("filtered", 14)]:
         tmp = tmp_path / mapping
         tmp.mkdir()
-        cfg = {k: v[0][0] for k, v in workflows.defaults(False)["OTU"].items()}
+        cfg = {
+            k: v[0]
+            for k, v in workflows.settings.levels_for("OTU", tmp_path, {}, False, [])[
+                1
+            ].items()
+        }
         counts, stages = workflows.cluster(
             [dict(Accession="s", Fastq1=f, Fastq2="")],
             "OTU",
@@ -468,7 +474,7 @@ def test_dada_joint_chimeras_filter_counts_and_trace(tmp_path, monkeypatch, meth
 
     def invoke(args, tmp):
         calls.append(args)
-        assert args[4] == method and len(args[6:]) == 2
+        assert args[4] == method and args[6] == "default" and len(args[7:]) == 2
         assert args[3].index("mergeSequenceTables") < args[3].index(
             "removeBimeraDenovo"
         )
@@ -499,34 +505,53 @@ def test_dada_joint_chimeras_filter_counts_and_trace(tmp_path, monkeypatch, meth
         assert stages[s] == {"combined": 2, "retained": sum(counts[s].values())}
 
 
-def test_deblur_validation_only_and_import_guard(tmp_path, monkeypatch):
+def test_deblur_main_and_import(tmp_path, monkeypatch):
     folder = tmp_path / "input"
     folder.mkdir()
-    (folder / "S.fq").write_text("@a\n" + "ACGT" * 30 + "\n+\n" + "I" * 120 + "\n")
+    for k in (1, 2):
+        (folder / f"S_R{k}.fq").write_text(
+            f"@a/{k}\n" + "ACGT" * 30 + "\n+\n" + "I" * 120 + "\n"
+        )
+    from probe_sequencing import cleanup
+
+    monkeypatch.setattr(cleanup, "preflight", lambda *args: None)
     monkeypatch.setattr(extra_workflows, "versions", lambda opts: {})
     monkeypatch.setattr(
         extra_workflows, "deblur", lambda *args: ({"S": {"A" * 80: 1}}, {"S": {}})
     )
+    monkeypatch.setattr(sensitivity, "runtime", lambda *args: {})
     dest = tmp_path / "out"
-    result = sensitivity.sensitivity(dest, folder, workflows=True, only=["Deblur"])
-    assert result["summary"]["pipelines"] == 0
-    assert (dest / "native_counts.tsv").exists()
-    assert not (dest / "workflow_shares.tsv").exists()
-    assert all(r["role"] == "stress" for r in tables.rows(dest / "design.tsv"))
-    bad = tmp_path / "import"
-    bad.mkdir()
-    tables.write_rows(
-        bad / "design.tsv",
-        [
-            dict(
-                next(tables.rows(dest / "design.tsv")),
-                workflow="QIIME 2 Deblur",
-                role="choice",
-            )
-        ],
+    result = sensitivity.sensitivity(
+        dest,
+        folder,
+        workflows=True,
+        only=["Deblur"],
+        amplicon_length=170,
+        baseline_only=True,
     )
-    tables.write_rows(
-        bad / "counts.tsv", [dict(run="W00001", sample="s", feature="A", count=1)]
+    assert result["summary"]["pipelines"] == 1
+    assert (
+        next(tables.rows(dest / "full_length_counts.tsv"))["count"]
+        == "different length"
     )
-    with pytest.raises(ValueError, match="validation only"):
-        sensitivity.sensitivity(tmp_path / "bad", bad)
+    assert next(tables.rows(dest / "design.tsv"))["role"] == "choice"
+    assert next(tables.rows(dest / "run_status.tsv"))["workflow"] == "Deblur"
+    imported = tmp_path / "import"
+    imported.mkdir()
+    shutil.copyfile(dest / "design.tsv", imported / "design.tsv")
+    shutil.copyfile(dest / "native_counts.tsv", imported / "counts.tsv")
+    assert (
+        sensitivity.sensitivity(tmp_path / "other", imported)["summary"]["pipelines"]
+        == 1
+    )
+    forward = tmp_path / "forward"
+    forward.mkdir()
+    row = next(tables.rows(imported / "design.tsv"))
+    cfg = json.loads(row["configuration"])
+    cfg["input"] = ["Deblur", "forward"]
+    tables.write_rows(
+        forward / "design.tsv", [dict(row, configuration=json.dumps(cfg))]
+    )
+    shutil.copyfile(imported / "counts.tsv", forward / "counts.tsv")
+    with pytest.raises(ValueError, match="forward-only"):
+        sensitivity.sensitivity(tmp_path / "rejected", forward)

@@ -368,7 +368,15 @@ def align_features(design, matrices, mappings):
                     if covered * 100 >= 95 * total:
                         stop = end if stop is None else min(stop, end)
                         break
-    stop = min(stop or 0, start + 200)
+    deblur_lengths = [
+        len(seq)
+        for row in design
+        if row.get("role") == "choice" and "deblur" in row.get("workflow", "").lower()
+        for counts in matrices.get(row["run"], {}).get("final", {}).values()
+        for seq, n in counts.items()
+        if n and seq not in ("Lost", "Unassigned")
+    ]
+    stop = min(deblur_lengths) if deblur_lengths else min(stop or 0, start + 200)
     if stop - start < 50:
         return None
     labels = {}
