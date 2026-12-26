@@ -266,7 +266,24 @@ def test_full_matrices_and_sparse_report(tmp_path):
     assert reports.verify(out)
 
 
-def test_pooled_workflow_weights_and_mock_exclusion(tmp_path):
+def test_nondetection_distinguishes_workflow_level_and_interactions():
+    from probe_sequencing.joint import missing_cause
+
+    configs = [
+        {"minsize": ("UNOISE", n), "alpha": ("UNOISE", a)}
+        for n, a in product(("4", "8"), ("1", "2"))
+    ] + [{}]
+    groups = {"UNOISE": [0, 1, 2, 3], "DADA2": [4]}
+    assert (
+        missing_cause({2, 3}, groups, configs)
+        == "not detected with UNOISE minimum abundance 8"
+    )
+    assert missing_cause({4}, groups, configs) == "not detected by DADA2"
+    assert missing_cause({0, 3}, groups, configs) == "several settings"
+    assert missing_cause({2}, groups, configs) == "several settings"
+
+
+def test_within_sample_workflow_weights_and_mock_exclusion(tmp_path):
     src, dest = tmp_path / "inputs", tmp_path / "result"
     src.mkdir()
     design, counts = [], []
@@ -308,18 +325,22 @@ def test_pooled_workflow_weights_and_mock_exclusion(tmp_path):
         "small",
         *data["excluded"],
     }
-    pooled = data["pooled"]
-    a, b = pooled["rows"]
+    average = data["average"]
+    a, b = sorted(average["rows"])
     assert a[0] == "a" and b[0] == "b"
-    variance = (65**2 + 15**2 + 2 * 25**2) / 4 / 110**2
-    assert a[1:3] == pytest.approx([25 / 110, variance**0.5])
-    assert a[3] == pytest.approx([50 / 110, 0])
+    variance = (65**2 + 15**2 + 2 * 25**2) / 4 / 100**2 / 2
+    assert a[1:3] == pytest.approx([0.125, variance**0.5])
+    assert a[3] == pytest.approx([0.25, 0])
+    assert a[4][0] ** 2 == pytest.approx(0.25 * 0.75 / 100 / 2)
+    assert a[4][1] ** 2 == pytest.approx(0.25**2 / 2)
+    assert a[4][2] ** 2 == pytest.approx(0.4**2 / 2)
+    assert a[5] == pytest.approx(0.125)
     assert a[1] + b[1] == pytest.approx(1)
     assert data["settings"] == [["A", "pool", ["one", "two"]]]
-    assert pooled["changes"] == pytest.approx([100 * 80 / 110])
+    assert average["changes"] == pytest.approx([40])
     assert data["comparisons"]["deep"]["changes"] == pytest.approx([80])
     assert data["comparisons"]["small"]["changes"] == [0]
-    assert pooled["causes"] == {"a": "not detected", "b": 0}
+    assert average["causes"] == {"a": "not detected by B", "b": 0}
 
 
 def instrument_report(folder):
@@ -353,15 +374,23 @@ def instrument_report(folder):
       requirePanel(rows.length===ids.length&&rows.every((r,i)=>r.cells[0].textContent===names[i]),"all sample names");
       if(!report.summary.studies[d].blocked)requirePanel(!/\b(wells?|sites?|blocks?|sampling units?)\b/i.test(document.querySelector("main").textContent),"ungrouped wording");
       requirePanel(!$("studyStats").hidden&&$("studyStats").textContent.includes("Sampling depth"),"study summary");
+      requirePanel(amount(.0001,2)==="<0.1%"&&amount(.0005,2)==="0.1%","nonzero rounding");
+      requirePanel($("population").options[0].text==="Average over samples","sample means");
       const groupCounts=()=>[...$("groupsTable").querySelectorAll("tbody tr")].map(tr=>Number(tr.cells[2].textContent));
       for(const view of options("resolution")){
         changeMenu("resolution",view);
         const data=(view==="1"?p.merged_sequences:p.sequences)[d];
-        const bins=[0,0,0,0];
-        for(const [,mean,sd] of data.pooled.rows)bins[mean<.001?3:sd/mean<=.1?0:sd/mean<=.25?1:2]++;
+        const bins=[0,0,0,0,0];
+        for(const [,mean,sd,,sources] of data.average.rows)bins[mean<.001?4:sd/mean<=.1?0:sd/mean<=.25?1:sd<=sources[0]?2:3]++;
         requirePanel(String(groupCounts())===String(bins),"group membership");
-        requirePanel($("figure").querySelectorAll("[data-sequence]").length===data.pooled.rows.filter(r=>r[2]>0).length,"log zeros");
-        requirePanel($("dependentTable").querySelectorAll("tbody tr").length===bins[2],"all dependent sequences");
+        requirePanel($("figure").querySelectorAll("[data-sequence]").length===data.average.rows.filter(r=>r[2]>0).length,"log zeros");
+        requirePanel($("dependentTable").querySelectorAll("tbody tr").length===Math.min(20,bins[3]),"first dependent sequences");
+        if(bins[3]>20){
+          $("showDependent").click();
+          requirePanel($("dependentTable").querySelectorAll("tbody tr").length===bins[3],"full table");
+          $("showDependent").click();
+          requirePanel($("dependentTable").querySelectorAll("tbody tr").length===20,"collapsed table");
+        }
         requirePanel($("matrixView").value===view,"synchronized view");
         const svg=$("figure").querySelector("svg");
         requirePanel(svg&&svg.firstElementChild.getAttribute("fill")==="white","print background");
@@ -373,7 +402,7 @@ def instrument_report(folder):
         changeMenu("population","");
         for(const [key,value] of [["meanCut",100],["lowCut",30],["highCut",40],["lowCut",10],["highCut",25],["meanCut",0.1]]){
           $(key).value=value;$(key).dispatchEvent(new Event("input"));
-          if(value===100)requirePanel(groupCounts()[3]===data.pooled.rows.length,"mean cutoff");
+          if(value===100)requirePanel(groupCounts()[4]===data.average.rows.length,"mean cutoff");
           if(value===30)requirePanel(!$("cutWarning").hidden&&$("results").hidden,"invalid cutoffs");
         }
         requirePanel(String(groupCounts())===String(bins),"restored cutoffs");
@@ -410,7 +439,7 @@ def instrument_report(folder):
           for(const tr of cells)for(const [j,id] of ids.entries()){
             const feature=tr.cells[0].title,entry=summary.get(id).get(feature)?.[metric],td=tr.cells[j+1];
             const val=x=>x.toLocaleString("en-US",{minimumFractionDigits:1,maximumFractionDigits:1});
-            const text=entry?(metric==="2"?val(100*entry[0])+"%":val(entry[0])):"0";
+            const text=entry?(metric==="2"?(entry[0]<.0005?"<0.1%":val(100*entry[0])+"%"):val(entry[0])):"0";
             const split=entry&&entry[5].includes(0);
             requirePanel(td.textContent===(ids.length>30?"":text)+(split?"*":""),"matrix number or split");
             const f=entry&&high?Math.min(1,entry[color]/high):0;
@@ -480,7 +509,7 @@ def instrument_report(folder):
         requirePanel($("panels").textContent.includes("Distribution of variation"),"variation");
         requirePanel($("results").querySelector("svg circle"),"effect figure");
         requirePanel(![...document.querySelectorAll("main h1,main h2,main h3,main summary")].some(n=>n.textContent.includes("?")),"descriptive headings");
-        requirePanel($("figure").textContent.includes("SD across pipelines"),"SD label");
+        requirePanel($("figure").textContent.includes("SD, as % of the mean"),"SD label");
         requirePanel($("figure").textContent.includes("Mean estimated relative abundance"),"mean label");
         requirePanel($("legend").textContent.includes("Each point is one sequence."),"sequence caption");
         if(report.settings.case)requirePanel(!$("findingsPanel").hidden&&$("conclusion").textContent,"findings");

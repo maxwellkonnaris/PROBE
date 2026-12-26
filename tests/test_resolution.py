@@ -117,7 +117,7 @@ def test_report_outcome_and_example(tmp_path):
     tests.push($("details").contains($("overview")) && $("findingsPanel").hidden);
     tests.push($("designNote").textContent.includes("Findings were not tested"));
     tests.push($("legend").textContent.includes("Each point is one sequence."));
-    tests.push($("groupsTable").querySelectorAll("tbody tr").length===4);
+    tests.push($("groupsTable").querySelectorAll("tbody tr").length===5);
     tests.push($("profile").textContent.includes("Mean relative abundance by workflow"));
     document.body.textContent=tests.every(Boolean)?"checks passed":JSON.stringify(tests);
     </script>""",

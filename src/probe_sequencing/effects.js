@@ -1,5 +1,5 @@
 const percent=x=>x.toFixed(1)+"%";
-const symbols=["#296d8c","#8fb5c6","#d66319","#b8b8b8"];
+const symbols=["#296d8c","#8fb5c6","#7561a5","#d66319","#b8b8b8"];
 const svgNS="http://www.w3.org/2000/svg";
 function svgNode(parent,tag,attrs,text){
  const node=document.createElementNS(svgNS,tag);
@@ -9,15 +9,16 @@ function svgNode(parent,tag,attrs,text){
  return node;
 }
 function symbol(parent,index,x,y,size){
- const shape=index===1?"rect":index===2?"path":"circle";
+ const shape=index===1?"rect":index===2||index===3?"path":"circle";
  const attrs=index===1?{x:x-size,y:y-size,width:2*size,height:2*size}:
-   index===2?{d:"M"+x+" "+(y-size*1.5)+" l"+(1.5*size)+" "+size*1.5+" l"+(-size*1.5)+" "+size*1.5+" l"+(-size*1.5)+" "+(-1.5*size)+" Z"}:
-   {cx:x,cy:y,r:index===3?size*.44:size};
+   index===2?{d:"M"+x+" "+(y-1.4*size)+"l"+(size*1.3)+" "+size*2.3+"h"+(-2.6*size)+"Z"}:
+   index===3?{d:"M"+x+" "+(y-size*1.5)+" l"+(1.5*size)+" "+size*1.5+" l"+(-size*1.5)+" "+size*1.5+" l"+(-size*1.5)+" "+(-1.5*size)+" Z"}:
+   {cx:x,cy:y,r:index===4?size*.44:size};
  return svgNode(parent,shape,{...attrs,fill:symbols[index],stroke:"white","stroke-width":.65});
 }
-function scatter(rows,groups,plural){
+function scatter(rows,groups,plural,depth,target=$("figure"),domain=rows){
  const small=matchMedia("(max-width: 650px)").matches;
- const width=small?430:960,height=small?500:618;
+ const width=small?430:960,height=small?538:686;
  const left=small?67:91,right=width-24,top=18,bottom=small?300:436;
  const svg=document.createElementNS(svgNS,"svg");
  svg.setAttribute("viewBox","0 0 "+width+" "+height);
@@ -27,14 +28,18 @@ function scatter(rows,groups,plural){
  svgNode(svg,"rect",{width,height,fill:"white"});
  const label=(x,y,text,size=small?13:17,anchor="middle")=>svgNode(svg,"text",{x,y,"font-size":size,"text-anchor":anchor},text);
  const points=rows.filter(r=>r.cv>0);
- $("saveFigure").disabled=!points.length;
+ const main=target===$("figure");
+ if(main)$("saveFigure").disabled=!points.length;
  if(!points.length){
-   $("figure").replaceChildren(el("p","No sequences have a positive SD on the logarithmic scale."));
+   target.replaceChildren(el("p","No sequences have a positive SD on the logarithmic scale."));
    return;
  }
  const axis=(field,start,end,vertical)=>{
    let lo=Infinity,hi=-Infinity;
-   for(const r of points){const a=Math.log10(r[field]);lo=Math.min(lo,a);hi=Math.max(hi,a)}
+   for(const r of domain){
+     if(r[field]<=0)continue;
+     const a=Math.log10(r[field]);lo=Math.min(lo,a);hi=Math.max(hi,a);
+   }
    const margin=Math.max((hi-lo)*.05,.08,(.55-hi+lo)/2);
    lo-=margin;hi+=margin;
    const pos=v=>start+(end-start)*(Math.log10(v)-lo)/(hi-lo);
@@ -56,31 +61,42 @@ function scatter(rows,groups,plural){
        }
      }
    }
-   return pos;
+   pos.min=10**lo;pos.max=10**hi;return pos;
  };
  svgNode(svg,"path",{d:"M"+left+" "+top+"V"+bottom+"H"+right,stroke:"#222",fill:"none","stroke-width":1.2});
  const x=axis("mean",left,right,false),y=axis("cv",bottom,top,true);
- const xLabel="Mean estimated relative abundance across "+plural+" (%)";
- const yLabel="SD across "+plural+", as % of the mean";
+ const line=[];
+ for(let k=0;k<=240;k++){
+   const m=x.min*(x.max/x.min)**(k/240);
+   const cv=100*Math.sqrt((100-m)/(m*depth));
+   if(cv>=y.min&&cv<=y.max)line.push(x(m)+","+y(cv));
+ }
+ const stroke={stroke:"#524a44","stroke-width":1.65,"stroke-dasharray":"6 4",fill:"none"};
+ svgNode(svg,"polyline",{...stroke,points:line.join(" "),"data-sampling":depth});
+ const xLabel="Mean estimated relative abundance (%)";
+ const yLabel="SD, as % of the mean";
  if(small){
-   label((left+right)/2,bottom+43,"Mean estimated relative abundance",15);
-   label((left+right)/2,bottom+61,"across "+plural+" (%)",15);
+   label((left+right)/2,bottom+48,xLabel,15);
  }else label((left+right)/2,bottom+56,xLabel,21);
  label(-(top+bottom)/2,small?15:24,yLabel,small?14:21).setAttribute("transform","rotate(-90)");
  for(const row of points.slice().reverse()){
    const dot=symbol(svg,row.group,x(row.mean),y(row.cv),small?4:5.7);
    dot.dataset.sequence=row.id;
-   svgNode(dot,"title",{},row.id+" · Mean "+precise(row.mean)+" · SD / mean "+precise(row.cv));
+   svgNode(dot,"title",{},row.id+" · Mean "+precise(row.mean)+" · SD / mean "+precise(row.cv)+" · Sampling SD / mean "+precise(row.error*100/row.mean));
  }
  groups.forEach(([name,desc],i)=>{
-   const yy=bottom+(small?90:88)+i*(small?25:26);
+   const yy=bottom+(small?75:88)+i*26;
    symbol(svg,i,left,yy,small?5:6);
    const node=label(left+16,yy+5,name+" · "+desc,small?13:17,"start");
    if((name+desc).length>48 && small){
      node.setAttribute("textLength",right-left-24);node.setAttribute("lengthAdjust","spacingAndGlyphs");
    }
  });
- $("figure").replaceChildren(svg);
+ const yy=bottom+(small?75:88)+groups.length*26;
+ svgNode(svg,"path",{...stroke,d:"M"+(left-10)+" "+yy+"h20"});
+ label(left+16,yy+5,"Read-sampling error · "+depthText(depth)+" assigned reads",small?13:17,"start");
+ target.replaceChildren(svg);
+ if(!main)return;
  $("saveFigure").onclick=()=>{
    const a=el("a");a.download="probe-variation.svg";
    a.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:"image/svg+xml"}));
@@ -95,41 +111,52 @@ function consistency(data,sample,plural,scope){
  const [mean,low,high]=controls.map(n=>n.valueAsNumber);
  const ok=controls.every(n=>n.validity.valid)&&low<high;
  $("cutWarning").hidden=ok;
- const comparison=sample?data.comparisons[sample]:data.pooled;
+ const comparison=sample?data.comparisons[sample]:data.average;
  for(const id of ["results","dependent","settingsEffect","groupsTable","groupCaption"])$(id).hidden=!ok||!comparison;
  $("paragraph").textContent=comparison?"":"No comparison with assigned reads in every finished run.";
  if(!ok||!comparison)return;
  const noun=plural.slice(0,-1),dependent=nice(noun)+"-dependent";
  const groups=[["Consistent","SD up to "+low+"% of the mean"],["Moderate","SD above "+low+"% through "+high+"% of the mean"],
-   [dependent,"SD above "+high+"% of the mean"],["Low abundance","Mean below "+mean+"%"]];
- const values=sample?data.samples[sample].map(([id,,v])=>[id,v[0],v[1],v[5]]):comparison.rows;
- const rows=values.map(([id,m,sd,means])=>{
-   const cv=100*sd/m,group=below(100*m,mean)?3:!below(low,cv)?0:!below(high,cv)?1:2;
-   return {id,mean:m*100,sd:100*sd,means,cv,group}
+   ["Within sampling error","SD above "+high+"%, up to sampling SD"],
+   [dependent,"SD above "+high+"% and above sampling SD"],["Low abundance","Mean below "+mean+"%"]];
+ const values=sample?data.samples[sample].map(([id,,v,sources])=>[id,v[0],v[1],v[5],sources,null]):comparison.rows;
+ const rows=values.map(([id,m,sd,means,sources,sampleSD])=>{
+   const error=sources[0],cv=100*sd/m;
+   const group=below(100*m,mean)?4:!below(low,cv)?0:!below(high,cv)?1:!below(error,sd)?2:3;
+   return {id,mean:m*100,sd:100*sd,means,cv,group,error:100*error,sources,sampleSD}
  }).sort((a,b)=>b.mean-a.mean||a.id.localeCompare(b.id));
  const bins=groups.map((_,i)=>rows.filter(r=>r.group===i));
  const shares=bins.map(bin=>bin.reduce((n,r)=>n+r.mean,0));
  $("consistencyTitle").textContent="Consistency across "+plural;
  const count=(n,word)=>n+(n===1?" sequence was ":" sequences were ")+word;
  $("paragraph").textContent=count(bins[0].length,"consistent across "+plural)+" ("+percent(shares[0])+" of reads). "+
-   count(bins[2].length,dependent.toLowerCase())+" ("+percent(shares[2])+" of reads).";
+   count(bins[3].length,dependent.toLowerCase())+" ("+percent(shares[3])+" of reads).";
  table($("groupsTable"),["Group","Definition","Sequences","Share of reads"],groups.map(([name,def],i)=>{
    const cell=el("span");symbol(svgNode(cell,"svg",{width:21,height:20,"aria-hidden":true}),i,10,10,5.5);cell.append(name);
    return [cell,def,bins[i].length,percent(shares[i])];
  }));
  $("groupCaption").textContent=rows.length+" sequences. Each row is one group. The mean cutoff of "+mean+"% applies first. Shares use assigned reads. "+scope;
- scatter(rows,groups,plural);
+ scatter(rows,groups,plural,comparison.depth);
  const zeros=rows.filter(r=>!r.cv).length;
- $("legend").textContent="Each point is one sequence. SD is the variation between "+plural+", not measurement error. Both axes use log scales. The horizontal axis shows mean estimated relative abundance and the vertical axis shows SD as a percentage of the mean. "+scope+(zeros?" Sequences with zero SD appear only in the tables ("+zeros+").":"");
+ $("legend").textContent="Each point is one sequence. SD is the variation between "+plural+", not measurement error. Both axes use log scales. The horizontal axis shows mean estimated relative abundance and the vertical axis shows SD as a percentage of the mean. The line uses the harmonic mean depth. Groups use each sequence’s sampling variance at each sample’s depth. "+scope+(zeros?" Sequences with zero SD appear only in the tables ("+zeros+").":"");
  const naming=([workflow,key])=>workflow+" · "+settingName(key);
  function cause(r){
    const code=Object.hasOwn(comparison.causes,r.id)?comparison.causes[r.id]:null;
    return typeof code==="number"?"changed by "+naming(data.settings[code]):code||"not determined";
  }
  $("dependentTitle").textContent=dependent+" sequences";
- if(bins[2].length)table($("dependentTable"),["Sequence",...data.workflows,"Mean ± SD","Cause"],bins[2].map(r=>[r.id,...r.means.map(x=>precise(100*x)),precise(r.mean)+" ± "+precise(r.sd),cause(r)]));
- else $("dependentTable").replaceChildren();
- $("dependentNote").textContent=bins[2].length?"Each row is one "+dependent.toLowerCase()+" sequence, ordered by mean estimated relative abundance. Values are percentages of assigned reads. "+scope:"No sequences meet both cutoffs.";
+ const toggle=$("showDependent");
+ function show(all){
+   const shown=all?bins[3]:bins[3].slice(0,20);
+   if(shown.length)table($("dependentTable"),["Sequence",...data.workflows,"Mean ± SD","Sampling SD","Cause"],
+     shown.map(r=>[r.id,...r.means.map(x=>precise(100*x)),precise(r.mean)+" ± "+precise(r.sd),precise(r.error),cause(r)]));
+   else $("dependentTable").replaceChildren();
+   toggle.hidden=bins[3].length<=20;
+   toggle.textContent=all?"Show first 20":"Show all "+bins[3].length;
+   toggle.setAttribute("aria-expanded",String(all));toggle.onclick=()=>show(!all);
+ }
+ show(false);
+ $("dependentNote").textContent=bins[3].length?"Each row is one "+dependent.toLowerCase()+" sequence, ordered by mean estimated relative abundance. Values are percentages of assigned reads. "+scope:"No sequences meet both cutoffs.";
  $("settingsEffect").hidden=!data.settings.length;
  if(data.settings.length){
    table($("settingRows"),["Setting","Options compared","Mean change in relative abundance"],data.settings.map((setting,i)=>[naming(setting),setting[2].join(", "),precise(comparison.changes[i])]));
@@ -188,6 +215,7 @@ function heatmap(ids,pairs){
 }
 function amount(x,metric){
  const value=metric===2?100*x:x;
+ if(metric===2&&value>0&&value<.05)return "<0.1%";
  return value.toLocaleString("en-US",{minimumFractionDigits:1,maximumFractionDigits:1})+(metric===2?"%":"");
 }
 function meanSD(row,metric){
@@ -391,7 +419,7 @@ function results(d,pick){
    for(const r of data.points)if(r.panel==="a")a.set(r.key,{...r,members:r.members.filter(([s,t])=>!excluded.includes(s)&&!excluded.includes(t))});
    views.push({...data,name,a});
  }
- const available=!!base?.pooled;
+ const available=!!base?.average;
  for(const id of ["consistency","dependent","results","settingsEffect","matrix","sequences"])$(id).hidden=!available;
  $("resolution").parentElement.hidden=!merged||!available;
  $("population").parentElement.hidden=!available||ids.length===1;
@@ -427,11 +455,11 @@ function results(d,pick){
  if(!base.settings.length)note.push(runs.length===workflows.length?"No settings were varied.":"No finished runs differed in only one setting.");
  if(!report.settings.case)note.push((info?.text.includes("No groups supplied")?"No groups supplied. ":"")+"Findings were not tested.");
  $("designNote").textContent=note.join(" ");
- $("limitsText").textContent="Combined samples use summed counts within each "+plural.slice(0,-1)+" divided by its assigned reads. Workflows have equal weight."+
+ $("limitsText").textContent="Variation is calculated within each sample. Variances are averaged over samples before taking the square root. Workflows have equal weight."+
    (plural==="pipelines"?" Finished pipelines within each workflow have equal weight.":"")+
    " SD is the square root of the weighted mean squared deviation. It is not a standard error."+
    (merged?" The 97% view combines similar sequences and can conceal differences between close relatives.":"")+
-   " A zero indicates nondetection. Merging and removal require recorded read paths."+
+   " A setting is named for nondetection only when its runs exactly match the missing runs. In the average view a run is considered detected if any included sample has the sequence."+
    (base.settings.length?" Named settings show the largest mean absolute change in matched pairs. Other settings can also contribute.":"")+
    " These results describe the samples and settings tested."+(excluded.length?" The original TSV files retain the mock samples.":"");
  if(report.settings.case){
@@ -439,7 +467,7 @@ function results(d,pick){
      views.map(v=>[v.name,...["all","some","none","reversed","incomplete"].map(k=>Object.keys(v.findings).length?v.findings[k]||0:"Unavailable")]));
  }
  const selector=$("population"),resolution=$("resolution");
- selector.replaceChildren(new Option("All samples combined",""),...ids.map(id=>new Option(sampleName(id),id)));
+ selector.replaceChildren(new Option("Average over samples",""),...ids.map(id=>new Option(sampleName(id),id)));
  resolution.replaceChildren(...views.map((v,i)=>new Option(v.name,i)));
  const label=()=>resolution.selectedOptions[0]?.text||"Counted separately";
  function refresh(){

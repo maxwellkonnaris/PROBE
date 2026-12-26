@@ -1267,17 +1267,47 @@ def sequence_summary(sections, prefix):
     return data
 
 
+def missing_cause(missing, groups, configs):
+    """Name a level only when its runs exactly match the nondetections."""
+    absent, partial = [], []
+    for workflow, indices in groups.items():
+        lost = missing.intersection(indices)
+        if not lost:
+            continue
+        if len(lost) == len(indices):
+            absent.append(workflow)
+            continue
+        levels = []
+        for key in configs[indices[0]]:
+            level = configs[min(lost)][key]
+            if lost == {i for i in indices if configs[i][key] == level}:
+                name = {
+                    "minsize": "minimum abundance",
+                    "pool": "pooling",
+                    "max_ee": "expected-error limit",
+                    "identity": "clustering identity",
+                }.get(key, key.replace("_", " "))
+                levels.append(f"{workflow} {name} {level[1]}")
+        partial.append(
+            "not detected with " + levels[0] if len(levels) == 1 else "several settings"
+        )
+    causes = ["not detected by " + ", ".join(absent)] if absent else []
+    if partial:
+        causes.append(partial[0] if len(partial) == 1 else "several settings")
+    return " · ".join(causes)
+
+
 def descriptive_view(data, runs, counts, options, traces):
-    """Pool assigned counts before normalizing. Match only one-setting contrasts."""
-    from .diagnostics import moments
+    """Estimate variation inside each sample before averaging over samples."""
+    import numpy as np
 
     groups = {w: [] for w in data["workflows"]}
     for i, run in enumerate(runs):
         groups[run["workflow"]].append(i)
+    configs = [options[r["run"]] for r in runs]
     pairs = defaultdict(list)
     for workflow, indices in groups.items():
-        configs = [options[runs[i]["run"]] for i in indices]
-        for key, i, j in contrasts(configs):
+        for key, i, j in contrasts([configs[i] for i in indices]):
             pairs[workflow, key].append((indices[i], indices[j]))
     settings = []
     for (workflow, key), matches in pairs.items():
@@ -1288,62 +1318,95 @@ def descriptive_view(data, runs, counts, options, traces):
         labels = [v if len(methods) == 1 else f"{m} {v}" for m, v in levels]
         settings.append([workflow, key, labels])
 
-    def describe(columns, sample=None):
-        depths = [sum(col.values()) for col in columns]
-        if not all(depths):
-            return None
-        relative = [
-            {k: n / depth for k, n in col.items()}
-            for col, depth in zip(columns, depths)
-        ]
-        changes, strongest = [], {}
-        for index, matches in enumerate(pairs.values()):
-            delta = Counter()
-            for a, b in matches:
-                x, y = relative[a], relative[b]
-                for f in x.keys() | y.keys():
-                    delta[f] += abs(x.get(f, 0) - y.get(f, 0))
-            changes.append(50 * math.fsum(delta.values()) / len(matches))
-            for f, total in delta.items():
-                size = total / len(matches)
-                if size > strongest.get(f, (0,))[0]:
-                    strongest[f] = (size, index)
-        causes = {}
-        features = sorted(set().union(*relative))
-        pooled = []
-        for f in features:
-            xs = [col.get(f, 0) for col in relative]
-            if sample is None:
-                stats = moments(xs, groups, "relative")
-                means = json.loads(stats["relative_workflow_means"])
-                pooled.append(
-                    [
-                        f,
-                        stats["relative_mean"],
-                        stats["relative_sd"],
-                        list(means.values()),
-                    ]
+    def causes(present, deltas, sample):
+        answer = {}
+        for feature, found in present.items():
+            if not found.all():
+                missing = set(np.flatnonzero(~found))
+                answer[feature] = missing_cause(missing, groups, configs)
+                evidence = traces.get((sample, feature), set())
+                if len(evidence) == 1 and "not detected" not in evidence:
+                    answer[feature] += " · " + next(iter(evidence))
+            elif deltas and any(delta[feature] for delta in deltas):
+                answer[feature] = max(
+                    range(len(deltas)), key=lambda k: deltas[k][feature]
                 )
-            if min(xs) == 0:
-                evidence = traces.get((sample, f), set())
-                causes[f] = (
-                    next(iter(evidence)) if len(evidence) == 1 else "not detected"
-                )
-            elif f in strongest:
-                causes[f] = strongest[f][1]
-        result = dict(changes=changes, causes=causes)
-        if sample is None:
-            result["rows"] = pooled
-        return result
+        return answer
 
-    pooled = [Counter() for _ in runs]
-    samples = {}
-    for sample in data["samples"]:
+    def sampling(p, depth):
+        return p * (1 - p) / depth
+
+    samples, aggregate, detected = {}, defaultdict(list), {}
+    sums = [Counter() for _ in settings]
+    workflow_depths = []
+    for sample, rows in data["samples"].items():
         columns = [counts[r["run"]][sample] for r in runs]
-        for total, col in zip(pooled, columns):
-            total.update(col)
-        samples[sample] = describe(columns, sample)
-    data.update(pooled=describe(pooled), comparisons=samples, settings=settings)
+        depth = np.array([sum(c.values()) for c in columns])
+        if not depth.all():
+            return
+        features = [row[0] for row in rows]
+        values = np.array([[c[f] for f in features] for c in columns]) / depth[:, None]
+        means = np.array([values[ix].mean(axis=0) for ix in groups.values()])
+        within = np.array([values[ix].var(axis=0) for ix in groups.values()])
+        depths = np.array([depth[ix].mean() for ix in groups.values()])
+        workflow_depths.append(depths)
+        present = dict(zip(features, values.T > 0))
+        for f, mask in present.items():
+            detected.setdefault(f, np.zeros(len(runs), dtype=bool))[:] |= mask
+        deltas, changes = [], []
+        for total, matches in zip(sums, pairs.values()):
+            delta = sum(abs(values[a] - values[b]) for a, b in matches) / len(matches)
+            changes.append(float(50 * delta.sum()))
+            deltas.append(Counter(dict(zip(features, delta))))
+            total.update(deltas[-1])
+        samples[sample] = dict(
+            depth=float(depths.mean()),
+            changes=changes,
+            causes=causes(present, deltas, sample),
+        )
+        for i, row in enumerate(rows):
+            mean, sd = row[2][:2]
+            vs = [
+                sampling(mean, depths.mean()),
+                means[:, i].var(),
+                *within[:, i],
+                *sampling(means[:, i], depths),
+            ]
+            row.append(np.sqrt(vs).tolist())
+            aggregate[row[0]].append([mean, sd**2, *means[:, i], *vs])
+
+    n, w = len(samples), len(groups)
+    averaged = []
+    for feature, cells in aggregate.items():
+        # Implicit zeros contribute to every denominator, including sample variance.
+        values = np.asarray(cells)
+        average = values.sum(axis=0) / n
+        sample_var = (
+            ((values[:, 0] - average[0]) ** 2).sum()
+            + (n - len(cells)) * average[0] ** 2
+        ) / n
+        averaged.append(
+            [
+                feature,
+                float(average[0]),
+                math.sqrt(average[1]),
+                average[2 : 2 + w].tolist(),
+                np.sqrt(average[2 + w :]).tolist(),
+                math.sqrt(sample_var),
+            ]
+        )
+    depths = np.array(workflow_depths)
+    data.update(
+        average=dict(
+            rows=averaged,
+            causes=causes(detected, sums, None),
+            changes=[fmean(c) for c in zip(*(s["changes"] for s in samples.values()))],
+            depth=float(1 / np.mean(1 / depths.mean(axis=1))),
+        ),
+        comparisons=samples,
+        settings=settings,
+        sizes=[len(ix) for ix in groups.values()],
+    )
 
 
 def descriptive_data(root, detail, sections):
