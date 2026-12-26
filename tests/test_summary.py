@@ -266,6 +266,62 @@ def test_full_matrices_and_sparse_report(tmp_path):
     assert reports.verify(out)
 
 
+def test_pooled_workflow_weights_and_mock_exclusion(tmp_path):
+    src, dest = tmp_path / "inputs", tmp_path / "result"
+    src.mkdir()
+    design, counts = [], []
+    for run, workflow, high in [("one", "A", 90), ("two", "A", 10), ("three", "B", 0)]:
+        design.append(
+            dict(
+                dataset="pool",
+                run=run,
+                workflow=workflow,
+                role="choice",
+                configuration=json.dumps({"pool": [workflow, run]}),
+                reason="Test",
+            )
+        )
+        for sample, a, total in [
+            ("deep", high, 100),
+            ("small", 0, 10),
+            ("Mock_S280_L001", 10000, 10000),
+            ("standard", 1000, 1000),
+        ]:
+            for feature, value in [("a", a), ("b", total - a), ("Lost", 50)]:
+                if value:
+                    counts.append(
+                        dict(run=run, sample=sample, feature=feature, count=value)
+                    )
+    tables.write_rows(src / "design.tsv", design)
+    tables.write_rows(src / "counts.tsv", counts)
+    (src / "mocks.tsv").write_text("sample\treference\nstandard\tstandard.fa\n")
+    (src / "standard.fa").write_text(">mock\n" + "A" * 40 + "\n")
+    sensitivity.sensitivity(dest, src)
+    html = (dest / "report.html").read_text(encoding="utf8")
+    data = json.loads(html.split("const report=", 1)[1].split(", p=report.plot", 1)[0])[
+        "plot"
+    ]["sequences"]["pool"]
+    assert set(data["samples"]) == {"deep", "small"}
+    assert data["excluded"] == ["Mock_S280_L001", "standard"]
+    assert {r["sample"] for r in tables.rows(dest / "cell_variability.tsv")} == {
+        "deep",
+        "small",
+        *data["excluded"],
+    }
+    pooled = data["pooled"]
+    a, b = pooled["rows"]
+    assert a[0] == "a" and b[0] == "b"
+    variance = (65**2 + 15**2 + 2 * 25**2) / 4 / 110**2
+    assert a[1:3] == pytest.approx([25 / 110, variance**0.5])
+    assert a[3] == pytest.approx([50 / 110, 0])
+    assert a[1] + b[1] == pytest.approx(1)
+    assert data["settings"] == [["A", "pool", ["one", "two"]]]
+    assert pooled["changes"] == pytest.approx([100 * 80 / 110])
+    assert data["comparisons"]["deep"]["changes"] == pytest.approx([80])
+    assert data["comparisons"]["small"]["changes"] == [0]
+    assert pooled["causes"] == {"a": "not detected", "b": 0}
+
+
 def instrument_report(folder):
     """Install error listeners before the report starts, then exercise every menu."""
     capture = """
@@ -296,9 +352,32 @@ def instrument_report(folder):
       const rows=[...$("sampleRows").querySelectorAll("tbody tr")];
       requirePanel(rows.length===ids.length&&rows.every((r,i)=>r.cells[0].textContent===names[i]),"all sample names");
       if(!report.summary.studies[d].blocked)requirePanel(!/\b(wells?|sites?|blocks?|sampling units?)\b/i.test(document.querySelector("main").textContent),"ungrouped wording");
-      const dots=[...$("figure").querySelectorAll("circle title")].map(n=>n.textContent);
-      requirePanel(names.every(name=>dots.some(t=>t.includes(name))),"sample hover");
-      if(ids.length>1)requirePanel(dots.some(t=>t.includes(" and ")),"pair hover");
+      requirePanel(!$("studyStats").hidden&&$("studyStats").textContent.includes("Sampling depth"),"study summary");
+      const groupCounts=()=>[...$("groupsTable").querySelectorAll("tbody tr")].map(tr=>Number(tr.cells[2].textContent));
+      for(const view of options("resolution")){
+        changeMenu("resolution",view);
+        const data=(view==="1"?p.merged_sequences:p.sequences)[d];
+        const bins=[0,0,0,0];
+        for(const [,mean,sd] of data.pooled.rows)bins[mean<.001?3:sd/mean<=.1?0:sd/mean<=.25?1:2]++;
+        requirePanel(String(groupCounts())===String(bins),"group membership");
+        requirePanel($("figure").querySelectorAll("[data-sequence]").length===data.pooled.rows.filter(r=>r[2]>0).length,"log zeros");
+        requirePanel($("dependentTable").querySelectorAll("tbody tr").length===bins[2],"all dependent sequences");
+        requirePanel($("matrixView").value===view,"synchronized view");
+        const svg=$("figure").querySelector("svg");
+        requirePanel(svg&&svg.firstElementChild.getAttribute("fill")==="white","print background");
+        requirePanel([...svg.querySelectorAll("[data-sequence]")].every(n=>n.querySelector("title").textContent.includes(n.dataset.sequence)),"point identity");
+        requirePanel($("settingRows").querySelectorAll("tbody tr").length===data.settings.length,"matched settings");
+        changeMenu("population",ids.at(-1));
+        requirePanel($("legend").textContent.includes(names.at(-1)),"sample caption");
+        requirePanel(groupCounts().reduce((a,b)=>a+b)===data.samples[ids.at(-1)].length,"single sample");
+        changeMenu("population","");
+        for(const [key,value] of [["meanCut",100],["lowCut",30],["highCut",40],["lowCut",10],["highCut",25],["meanCut",0.1]]){
+          $(key).value=value;$(key).dispatchEvent(new Event("input"));
+          if(value===100)requirePanel(groupCounts()[3]===data.pooled.rows.length,"mean cutoff");
+          if(value===30)requirePanel(!$("cutWarning").hidden&&$("results").hidden,"invalid cutoffs");
+        }
+        requirePanel(String(groupCounts())===String(bins),"restored cutoffs");
+      }
       if(ids.length>30){
         requirePanel(!$("pairSearch").hidden&&$("pairGrid").hidden,"pair search");
         $("pairQuery").value=names.at(-1);$("pairQuery").dispatchEvent(new Event("input"));
@@ -311,8 +390,8 @@ def instrument_report(folder):
         requirePanel(cells[1].textContent===cells[ids.length].textContent,"symmetric grid");
         if(d==="groups")requirePanel(cells[1].textContent==="N/A"&&rows[0].textContent.includes("closest compared sample"),"partial pairs");
       }
-      requirePanel(document.querySelector("main table")===$("matrixGrid").querySelector("table"),"matrix first");
-      requirePanel($("readDefinition").textContent.endsWith("So 25% means 25 of every 100 reads."),"plain scale");
+      requirePanel(document.querySelector("main table")===$("groupsTable").querySelector("table"),"groups first");
+      requirePanel($("legend").textContent.includes("Both axes use log scales"),"caption");
       if(ids.length===1)requirePanel(!$("limitsText").textContent.includes("assumed the samples were independent"),"single sample");
       for(const v of options("sequenceView")){
         changeMenu("matrixView",v);
@@ -366,7 +445,7 @@ def instrument_report(folder):
         const doc=new DOMParser().parseFromString(svg,"image/svg+xml");
         requirePanel(!doc.querySelector("parsererror")&&names.every(n=>doc.documentElement.textContent.includes(n))&&doc.documentElement.textContent.includes(feature),"exported SVG");
       }
-      requirePanel($("sequences").textContent.includes("SD here is the spread across pipelines. It is not a standard error."),"SD description");
+      requirePanel($("limitsText").textContent.includes("It is not a standard error."),"SD description");
       for(const v of options("sequenceView")){
         changeMenu("sequenceView",v);
         const data=(v==="0"?p.sequences:p.merged_sequences)[d];
@@ -397,32 +476,13 @@ def instrument_report(folder):
       for(const m of options("metric"))for(const w of options("workflow")){
         changeMenu("metric",m);changeMenu("workflow",w);
         requirePanel($("overview").querySelector("tbody tr"),"shares");
-        requirePanel($("panels").textContent.includes("Which runs completed?"),"run list");
+        requirePanel($("panels").textContent.includes("Run status"),"run list");
         requirePanel($("panels").textContent.includes("Distribution of variation"),"variation");
         requirePanel($("results").querySelector("svg circle"),"effect figure");
-        if(report.summary.studies[d].samples>1){
-          for(const title of ["How different are the results?","What happens if I change only one setting?","Which reads depend on the pipeline?"])requirePanel($("figure").textContent.includes(title),title);
-        }
-        const main=document.querySelector("main").cloneNode(true);
-        main.querySelectorAll("#legendPanel,#details,script").forEach(n=>n.remove());
-        requirePanel(!/mean difference|between blocks|exact sequences/i.test(main.textContent),"plain-language results");
-        requirePanel(!/\bblocks?\b/i.test(document.querySelector("main").textContent),"sampling unit labels");
-        const figure=$("figure").textContent;
-        requirePanel(figure.includes("Every different sequence counted separately"),"sequence heading");
-        if(p.merged_figure?.[d])requirePanel(figure.includes("Near-identical sequences counted as one (97%)"),"merged heading");
-        requirePanel(figure.includes("Each row is a separate comparison. They don't add up to 100."),"setting note");
-        if(report.summary.studies[d].blocked){
-          const name=report.settings.block_name||"sampling unit";
-          for(const phrase of ["Two different "+name+"s","Two samples from the same "+name,"DADA2 pooling: independent, pseudo or pooled"]){
-            requirePanel(figure.includes(phrase),phrase);
-          }
-          requirePanel($("resultLead").textContent.startsWith("Switching workflow changes about "),"workflow sentence");
-          requirePanel($("resultLead").textContent.includes(" of every 100 reads in a sample. Two different "+name+"s differ by about "),"sample sentence");
-          requirePanel($("paragraph").textContent.includes($("resultLead").textContent),"copied wording");
-        }
-        const ticks=[...$("figure").querySelectorAll(".axisTick")];
-        requirePanel(ticks.length>=3&&ticks.every(n=>n.getAttribute("text-anchor")==="middle"),"centered axis ticks");
-        requirePanel(!$("legendPanel").open&&!$("textPanel").open,"compact results");
+        requirePanel(![...document.querySelectorAll("main h1,main h2,main h3,main summary")].some(n=>n.textContent.includes("?")),"descriptive headings");
+        requirePanel($("figure").textContent.includes("SD across pipelines"),"SD label");
+        requirePanel($("figure").textContent.includes("Mean estimated relative abundance"),"mean label");
+        requirePanel($("legend").textContent.includes("Each point is one sequence."),"sequence caption");
         if(report.settings.case)requirePanel(!$("findingsPanel").hidden&&$("conclusion").textContent,"findings");
       }
       for(const f of options("feature")){
@@ -503,21 +563,21 @@ def test_study_views_in_browser(tmp_path, monkeypatch):
         (
             demo,
             [
-                "We processed the same 6 samples 8 ways, using 2 workflows.",
+                "Consistency across pipelines",
                 "No groups supplied",
                 "of the variance among pipelines",
                 "Read-sampling variation, estimated from split halves",
                 "Pipeline / sample variance",
             ],
         ),
-        (default, ["Two different sampling units", "2 independent sampling units"]),
+        (default, ["Independent sampling units", "Sampling depth"]),
         (
             named,
-            ["Two different wells", "2 independent wells", "North &lt;inlet&gt; (0)"],
+            ["Independent wells", "North &lt;inlet&gt; (0)"],
         ),
         (large, ["Find a pair"]),
         (ungrouped, ["No groups supplied", "Findings were not tested"]),
-        (a, ["With one sample", "Unavailable"]),
+        (a, ["Sampling depth", "Sequence detail by sample"]),
         (b, ["Findings were not tested", "--case NAME"]),
         (c, ["ALDEx3 tested a versus b in 4 of 4", "Effect on findings"]),
         (dest, ["Cut length was the top DADA2", "3 of 3 datasets", "Setting ranges"]),

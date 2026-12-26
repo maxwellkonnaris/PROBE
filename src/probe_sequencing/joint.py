@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from itertools import combinations
 from statistics import fmean
@@ -1266,6 +1267,156 @@ def sequence_summary(sections, prefix):
     return data
 
 
+def descriptive_view(data, runs, counts, options, traces):
+    """Pool assigned counts before normalizing. Match only one-setting contrasts."""
+    from .diagnostics import moments
+
+    groups = {w: [] for w in data["workflows"]}
+    for i, run in enumerate(runs):
+        groups[run["workflow"]].append(i)
+    pairs = defaultdict(list)
+    for workflow, indices in groups.items():
+        configs = [options[runs[i]["run"]] for i in indices]
+        for key, i, j in contrasts(configs):
+            pairs[workflow, key].append((indices[i], indices[j]))
+    settings = []
+    for (workflow, key), matches in pairs.items():
+        levels = sorted(
+            {options[runs[i]["run"]][key] for pair in matches for i in pair}
+        )
+        methods = {m for m, _ in levels}
+        labels = [v if len(methods) == 1 else f"{m} {v}" for m, v in levels]
+        settings.append([workflow, key, labels])
+
+    def describe(columns, sample=None):
+        depths = [sum(col.values()) for col in columns]
+        if not all(depths):
+            return None
+        relative = [
+            {k: n / depth for k, n in col.items()}
+            for col, depth in zip(columns, depths)
+        ]
+        changes, strongest = [], {}
+        for index, matches in enumerate(pairs.values()):
+            delta = Counter()
+            for a, b in matches:
+                x, y = relative[a], relative[b]
+                for f in x.keys() | y.keys():
+                    delta[f] += abs(x.get(f, 0) - y.get(f, 0))
+            changes.append(50 * math.fsum(delta.values()) / len(matches))
+            for f, total in delta.items():
+                size = total / len(matches)
+                if size > strongest.get(f, (0,))[0]:
+                    strongest[f] = (size, index)
+        causes = {}
+        features = sorted(set().union(*relative))
+        pooled = []
+        for f in features:
+            xs = [col.get(f, 0) for col in relative]
+            if sample is None:
+                stats = moments(xs, groups, "relative")
+                means = json.loads(stats["relative_workflow_means"])
+                pooled.append(
+                    [
+                        f,
+                        stats["relative_mean"],
+                        stats["relative_sd"],
+                        list(means.values()),
+                    ]
+                )
+            if min(xs) == 0:
+                evidence = traces.get((sample, f), set())
+                causes[f] = (
+                    next(iter(evidence)) if len(evidence) == 1 else "not detected"
+                )
+            elif f in strongest:
+                causes[f] = strongest[f][1]
+        result = dict(changes=changes, causes=causes)
+        if sample is None:
+            result["rows"] = pooled
+        return result
+
+    pooled = [Counter() for _ in runs]
+    samples = {}
+    for sample in data["samples"]:
+        columns = [counts[r["run"]][sample] for r in runs]
+        for total, col in zip(pooled, columns):
+            total.update(col)
+        samples[sample] = describe(columns, sample)
+    data.update(pooled=describe(pooled), comparisons=samples, settings=settings)
+
+
+def descriptive_data(root, detail, sections):
+    """Keep original analytical tables intact, including controls and mocks."""
+    options = defaultdict(dict)
+    for r in sections.get("pipeline_options", []):
+        options[r["run"]][r["step"]] = (r["method"], r["setting"])
+    mocks = {
+        r["sample"]
+        for k in ("mock_accuracy", "mock_distances")
+        for r in sections.get(k, [])
+    }
+    mocks.update(
+        s
+        for samples in detail["sample_depths"].values()
+        for s in samples
+        if re.search(r"(?:^|[_. -])mock(?:[0-9]*|community)(?:$|[_. -])", s, re.I)
+    )
+    for prefix, filename, genus in [
+        ("", "counts.tsv", False),
+        ("merged_", "merged_counts.tsv", False),
+        ("", "genus_counts.tsv", True),
+    ]:
+        datasets = {
+            d: data
+            for d, data in detail[prefix + "sequences"].items()
+            if d.endswith(" · genus") == genus
+        }
+        if not datasets or not (root / filename).is_file():
+            continue
+        runs = defaultdict(list)
+        for r in detail["runs"]:
+            if (
+                r["dataset"] in datasets
+                and r["role"] == "choice"
+                and r["status"] == "finished"
+            ):
+                runs[r["dataset"]].append(r)
+        ids = {r["run"] for rows in runs.values() for r in rows}
+        counts = defaultdict(lambda: defaultdict(Counter))
+        for r in tables.rows(root / filename):
+            if (
+                r["run"] in ids
+                and r["sample"] not in mocks
+                and r.get("stage", "final") == "final"
+                and r["feature"] not in spread.RESERVED
+                and float(r["count"]) > 0
+            ):
+                counts[r["run"]][r["sample"]][r["feature"]] += float(r["count"])
+        for d, data in datasets.items():
+            excluded = sorted(mocks.intersection(data["samples"]))
+            data["excluded"] = excluded
+            for sample in excluded:
+                del data["samples"][sample]
+            traces = defaultdict(set)
+            if not prefix and not genus:
+                for row in sections.get("read_fates", []):
+                    if row["dataset"] != d or row["sample"] in mocks:
+                        continue
+                    fate = row["fate"]
+                    cause = (
+                        "merged into another sequence"
+                        if fate == "merged"
+                        else "removed at " + row["step"]
+                        if fate == "removed"
+                        else "not detected"
+                    )
+                    for sample in (None, row["sample"]):
+                        traces[sample, row["feature"]].add(cause)
+            if runs[d] and data["samples"]:
+                descriptive_view(data, runs[d], counts, options, traces)
+
+
 def report(root, summary, opts, sections, labels=None):
     from . import reports
 
@@ -1476,6 +1627,7 @@ def report(root, summary, opts, sections, labels=None):
                         "unclassified": sum(r["unassigned"] or 0 for r in samples),
                     }
                 )
+        descriptive_data(root, detail, sections)
         detail["stable"] = [
             r
             for r in sections.get("conclusions", [])
@@ -1484,7 +1636,7 @@ def report(root, summary, opts, sections, labels=None):
         return reports.save(
             root,
             "joint",
-            "Which workflow choices changed the result?",
+            "Sequence variation across workflows",
             summary,
             {},
             [

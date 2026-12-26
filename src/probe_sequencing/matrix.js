@@ -34,7 +34,7 @@ function describeCell(sample,feature,row,metric,workflows){
    amount(mean,metric)+" ± "+amount(sd,metric)+"   ·   SD / mean "+ratioText(ratio),
    "Workflow "+shareText(between)+"   ·   Settings "+shareText(within),
    ...workflows.map((w,i)=>w+"  "+amount(means[i],metric)),
-   ...(!row?["No pipeline reported this sequence in this sample."]:[])].join("\n");
+   ...(!row?["No "+document.body.dataset.comparison.slice(0,-1)+" reported this sequence in this sample."]:[])].join("\n");
 }
 function matrixSection(sets,choose){
  const grid=$("matrixGrid"),tip=$("matrixTip"),search=$("matrixSearch");
@@ -121,7 +121,7 @@ function downloadMatrix(names,rows,dense,scale,end,max){
  const measure=s=>Math.ceil(canvas.measureText(s).width);
  const left=Math.max(155,...rows.map(r=>measure(r.feature)+36));
  const step=dense?29:Math.max(58,...rows.flatMap(row=>row.display.map(cell=>measure(cell.text)+12)));
- const top=95+names.reduce((v,n)=>Math.max(v,measure(n)),0),bottom=top+rows.length*30;
+ const top=47+names.reduce((v,n)=>Math.max(v,measure(n)),0),bottom=top+rows.length*30;
  const width=Math.max(680,left+names.length*step+22);
  function add(tag,attrs,text){
    const n=document.createElementNS(ns,tag);
@@ -130,16 +130,14 @@ function downloadMatrix(names,rows,dense,scale,end,max){
    svg.append(n);return n;
  }
  const label=(x,y,text,fill="#16394e",anchor="start",size=14)=>add("text",{x,y,fill,"text-anchor":anchor,"font-size":size,"font-family":"Arial, sans-serif"},text);
- svg.setAttribute("width",width);svg.setAttribute("height",bottom+64);
- svg.setAttribute("viewBox","0 0 "+width+" "+(bottom+64));
- add("rect",{width,height:bottom+64,fill:"white"});
- label(16,26,"All samples at a glance","#17212c","start",20).setAttribute("font-weight","bold");
- label(16,51,$("matrixMetric").selectedOptions[0].text+" · "+$("matrixView").selectedOptions[0].text+" · "+names.length+(names.length===1?" sample":" samples"));
- label(16,76,scale+"   0");
+ svg.setAttribute("width",width);svg.setAttribute("height",bottom+10);
+ svg.setAttribute("viewBox","0 0 "+width+" "+(bottom+10));
+ add("rect",{width,height:bottom+10,fill:"white"});
+ label(16,28,scale+"   0");
  const gradient=add("linearGradient",{id:"sd-ramp"});
  ramp.forEach((color,i)=>gradient.append(add("stop",{offset:i/(ramp.length-1),"stop-color":color})));
- add("rect",{x:132,y:65,width:120,height:11,fill:max?"url(#sd-ramp)":ramp[0]});
- label(263,76,end);
+ add("rect",{x:132,y:17,width:120,height:11,fill:max?"url(#sd-ramp)":ramp[0]});
+ label(263,28,end);
  names.forEach((name,i)=>{
    const x=left+(i+.5)*step+4,y=top-10;
    label(x,y,name).setAttribute("transform","rotate(-90 "+x+" "+y+")");
@@ -153,8 +151,6 @@ function downloadMatrix(names,rows,dense,scale,end,max){
      if(cell.text)label(x+step/2,y+20,cell.text,cell.ink,"middle",13);
    });
  });
- label(16,bottom+24,$("matrixFoot").textContent);
- label(16,bottom+44,"Gray = no pipeline reported this sequence in this sample.");
  const link=el("a");link.download="probe-matrix.svg";
  link.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:"image/svg+xml"}));
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);

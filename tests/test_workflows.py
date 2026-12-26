@@ -475,7 +475,7 @@ def test_workflow_curve_and_cells_in_chrome(tmp_path, monkeypatch):
     )
     page = dom.stdout.decode().split("<script>")[0]
     assert "ALDEx3 specification curve" in page
-    assert "How much did this feature change by sample?" in page
+    assert "Feature variation by sample" in page
     assert "Count range" in page and "Relative abundance range" in page
     assert "Usable splits" in page and "Fewer than 10 reference features" in page
     assert "Significant in 3 of 3 finished runs" in page

@@ -115,9 +115,9 @@ def test_report_outcome_and_example(tmp_path):
     $("example").click();
     tests.push($("results").querySelectorAll("svg circle").length>0);
     tests.push($("details").contains($("overview")) && $("findingsPanel").hidden);
-    tests.push($("paragraph").textContent.includes("Findings were not tested"));
-    tests.push($("legend").textContent.includes("√2"));
-    tests.push(splitPercent([{pct:33.36},{pct:33.36},{pct:33.28}]).reduce((a,b)=>a+b,0).toFixed(1)==="100.0");
+    tests.push($("designNote").textContent.includes("Findings were not tested"));
+    tests.push($("legend").textContent.includes("Each point is one sequence."));
+    tests.push($("groupsTable").querySelectorAll("tbody tr").length===4);
     tests.push($("profile").textContent.includes("Mean relative abundance by workflow"));
     document.body.textContent=tests.every(Boolean)?"checks passed":JSON.stringify(tests);
     </script>""",
