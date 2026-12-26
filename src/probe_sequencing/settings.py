@@ -35,7 +35,7 @@ ORGANELLES = "https://itrop.pages.ird.fr/website/en/pages/tutorials/qiime/index.
 MANUAL = "https://bioconductor.org/packages/release/bioc/manuals/dada2/man/dada2.pdf"
 
 INDEX = {"unique-dual": "0.01", "combinatorial": "0.03", "single": "0.05"}
-UNCHECKED = {FOLD1, OTU99, JOIN, MINIMUM}
+SOIL = "https://doi.org/10.1186/s12866-024-03432-z"
 CLEANUP = ("non_target", "decontam", "uncross2", "lulu")
 
 
@@ -43,7 +43,7 @@ def catalog(w, folder, opts, paired, cuts):
     rows = []
 
     def add(key, value, url, reason, candidate=False, status=None):
-        status = status or ("source not checked" if url in UNCHECKED else "sourced")
+        status = status or "sourced"
         if not url and status == "sourced":
             raise ValueError(f"Missing source for {w} / {key}")
         rows.append(
@@ -89,7 +89,7 @@ def catalog(w, folder, opts, paired, cuts):
                 "truncation",
                 cut,
                 TUTORIAL + " " + BIGDATA,
-                "Study quality cut or ±20 bases. Guides use 160 and 200 reverse bases.",
+                "Quality cut capped at typical length minus 10, ±20 or 40 shorter if +20 is infeasible.",
                 status="PROBE rule",
             )
         for value, url in [
@@ -200,14 +200,12 @@ def catalog(w, folder, opts, paired, cuts):
         window = folder / "mothur.tsv"
         spec = next(tables.rows(window), {}) if window.is_file() else {}
         length = int(spec.get("amplicon_length") or opts["amplicon_length"])
-        v4 = spec.get("region", "").upper() == "V4"
-        diffs = 2 if v4 else (length + 50) // 100
+        diffs = max(1, length // 100)
         add(
             "diffs",
             diffs,
             SOP,
-            "One per 100 bases rounded. SOP illustrates 2 for V4 only.",
-            status="sourced" if v4 else "source needed",
+            "One difference per 100 bases. PROBE rule: round down, minimum one.",
         )
         for n in (diffs - 1, diffs + 1):
             if n >= 0:
@@ -243,13 +241,22 @@ def catalog(w, folder, opts, paired, cuts):
             rows[-1]["tier"] = "comparison"
     if w in ("UNOISE", "OTU", "Swarm"):
         de_novo = "uchime3_denovo" if w == "UNOISE" else "uchime_denovo"
-        add("chimera", de_novo, VSEARCH, "De novo screen.")
+        has_ref = (folder / "chimera.fa").is_file()
         add(
             "chimera",
-            de_novo + "+uchime_ref",
-            VPIPE,
-            "Additional reference screen with chimera.fa.",
+            de_novo,
+            VSEARCH,
+            "De novo screen."
+            if has_ref
+            else "not varied: no chimera reference supplied",
         )
+        if has_ref:
+            add(
+                "chimera",
+                de_novo + "+uchime_ref",
+                VPIPE,
+                "Additional reference screen with chimera.fa.",
+            )
     if any((folder / n).is_file() for n in ("taxonomy.tsv", "genus.fa", "genus.fa.gz")):
         add(
             "non_target",
@@ -261,10 +268,8 @@ def catalog(w, folder, opts, paired, cuts):
         add(
             "non_target",
             "extended",
-            SOP,
-            "SOP also removes Archaea. PROBE preserves them unless requested.",
-            True,
-            "source needed",
+            SOIL,
+            "Remove organelles, eukaryotes and unassigned sequences. Preserve Archaea unless requested.",
         )
     if (folder / "negatives.tsv").is_file():
         for value in ("0.1", "0.5"):
@@ -298,6 +303,12 @@ def levels_for(w, folder, opts, paired, cuts):
             key = r["setting"], r["value"]
             if not r["source"].strip() or not r["reason"].strip():
                 raise ValueError(f"Missing source or reason for {w} / {key}")
+            if (
+                key[0] == "chimera"
+                and key[1].endswith("+uchime_ref")
+                and not (folder / "chimera.fa").is_file()
+            ):
+                continue
             if key not in approved or r.get("tier", "main") != approved[key]["tier"]:
                 raise ValueError(f"Unsupported value or tier for {w} / {key}")
             if key in chosen:

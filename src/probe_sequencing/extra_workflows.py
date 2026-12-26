@@ -418,8 +418,11 @@ def mothur(libs, cfg, opts, tmp, folder):
     )
     errors = [s for s in proc.stdout.splitlines() if "[ERROR]" in s]
     if proc.returncode or errors or not list(tmp.glob("*.rep.fasta")):
+        tail = " ".join(
+            (proc.stdout.strip()[-500:] + " " + proc.stderr.strip()[-500:]).split()
+        )
         raise ValueError(
-            "mothur: " + (" ".join(errors[:2]) or (proc.stderr or proc.stdout)[-400:])
+            f"mothur exit code {proc.returncode}. {' '.join(errors[:2])} Last output: {tail or 'no output'}"
         )
     reps = {}
     for line in next(tmp.glob("*.rep.fasta")).read_text().splitlines():

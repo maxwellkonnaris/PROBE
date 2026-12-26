@@ -162,15 +162,29 @@ def plan(folder, options, inventory, libs=None):
             )
         for lib in subset:
             lib["bins"] = "/".join(bins)
-    typical = [round(median(x[j] for x in suggested)) for j in range(len(cuts))]
-    cap = [round(median(x[j] for x in lengths_by_mate)) for j in range(len(cuts))]
+    from .cleanup import negative_samples
+
+    negative = negative_samples(folder)
+    study = [i for i, lib in enumerate(libs) if lib["Accession"] not in negative]
+    if not study:
+        raise ValueError("negatives.tsv must leave biological samples.")
+    cap = [
+        round(median(lengths_by_mate[i][j] for i in study)) for j in range(len(cuts))
+    ]
+    typical = [
+        min(n - 10, round(median(suggested[i][j] for i in study)))
+        for j, n in enumerate(cap)
+    ]
     for row, local, lib in zip(inventory, suggested, libs):
         row["quality_bins"] = lib["bins"]
         row["suggested_cut"] = ":".join(map(str, local))
         row["typical_cut"] = ":".join(map(str, typical))
         row["early_decline"] = any(a + 20 <= b for a, b in zip(local, typical))
     candidates = []
-    for shift in (0, -20, 20):
+    longer_possible = False
+    for shift in (0, -20, 20, -40):
+        if shift == -40 and longer_possible:
+            continue
         candidate = [n + shift for n in typical]
         if any(x < 50 or x > limit for x, limit in zip(candidate, cap)):
             continue
@@ -178,9 +192,10 @@ def plan(folder, options, inventory, libs=None):
             continue
         if any(
             not any(all(x <= n for x, n in zip(candidate, pair)) for pair in sizes)
-            for sizes in lengths
+            for sizes in (lengths[i] for i in study)
         ):
             continue
+        longer_possible = shift == 20
         candidates.append(":".join(map(str, candidate)))
         if len(candidates) == 3:
             break
@@ -233,7 +248,9 @@ def plan(folder, options, inventory, libs=None):
                         not paired or sum(kept) >= longest + required
                     )
 
-                if not any(usable(pair) for pair in sizes):
+                if lib["Accession"] not in negative and not any(
+                    usable(pair) for pair in sizes
+                ):
                     raise ValueError(
                         f"{w} has no usable lengths for {lib['Accession']} at {cuts}. Check truncation and overlap ({required} bases)."
                     )
@@ -305,8 +322,8 @@ def dada(libs, config, opts, tmp, assign):
     if combine and any(counts.values()):
         code = """
         args <- commandArgs(TRUE)
-        tables <- lapply(args[-(1:3)], readRDS)
-        study <- do.call(dada2::mergeSequenceTables, tables)
+        tables <- Filter(function(x) ncol(x)>0, lapply(args[-(1:3)], readRDS))
+        study <- if (length(tables)==1) tables[[1]] else do.call(dada2::mergeSequenceTables, tables)
         params <- list(study, method=args[1], multithread=as.integer(args[2]))
         if (args[3] != "default") params$minFoldParentOverAbundance <- as.numeric(args[3])
         clean <- do.call(dada2::removeBimeraDenovo, params)
@@ -342,7 +359,7 @@ def dada_counts(libs, path):
     counts = {r["Accession"]: Counter() for r in libs}
     for row in tables.rows(path):
         for sample, c in counts.items():
-            n = int(row[sample])
+            n = int(row.get(sample, 0))
             if n:
                 c[row["feature"]] = n
     return counts
@@ -642,12 +659,17 @@ def prepared(libs, inventory, opts, tmp):
 
     import numpy as np
 
+    from .cleanup import negative_samples
+
+    negatives = (
+        negative_samples(opts["study_folder"]) if "study_folder" in opts else set()
+    )
     sources = {"choice": []}
     if not opts.get("no_workflow_splits"):
         sources.update(half1=[], half2=[])
     for i, (lib, meta) in enumerate(zip(libs, inventory)):
         n = meta["available"]
-        if len(sources) > 1 and n < 2:
+        if len(sources) > 1 and n < 2 and lib["Accession"] not in negatives:
             raise ValueError("Split controls need at least two fragments per sample")
         rng = np.random.default_rng([opts["seed"], i])
         mask = np.arange(n) < n // 2
@@ -794,7 +816,11 @@ def run_grid(sources, design, opts, inventory, traces):
             opts["run"] = run
             try:
                 with TemporaryDirectory() as folder:
-                    raw, steps = native(w, libs, cfg, opts, Path(folder), assign)
+                    active = [lib for lib in libs if totals[lib["Accession"]]]
+                    raw, steps = native(w, active, cfg, opts, Path(folder), assign)
+                    for sample, total in totals.items():
+                        if not total:
+                            raw[sample], steps[sample] = Counter(), {"filtered": 0}
                 trace = None
                 if assign:
                     names = list(labels)
@@ -1233,10 +1259,14 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
     out = defaultdict(list)
     warnings = []
     statuses = {r["run"]: r["status"] for r in sections["run_status"]}
+    from .cleanup import negative_samples
+
+    negatives = negative_samples(folder)
     labels = {}
     if (folder / "groups.tsv").is_file():
         for r in tables.rows(folder / "groups.tsv", ["dataset", "sample", "group"]):
-            labels[r["dataset"], r["sample"]] = r["group"]
+            if r["sample"] not in negatives:
+                labels[r["dataset"], r["sample"]] = r["group"]
     for d in sorted({r["dataset"] for r in design}):
         rows = [r for r in design if r["dataset"] == d and r["role"] == "choice"]
         if not rows:

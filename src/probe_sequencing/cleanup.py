@@ -12,6 +12,15 @@ from . import tables
 from .workflows import invoke
 
 
+def negative_samples(folder):
+    path = folder / "negatives.tsv"
+    return (
+        {r["sample"] for r in tables.rows(path, ["sample"])}
+        if path.is_file()
+        else set()
+    )
+
+
 def preflight(folder, selected, levels, opts, libs):
     missing = []
     programs = {
@@ -44,13 +53,6 @@ def preflight(folder, selected, levels, opts, libs):
                     ["qiime", plugin, command, "--help"], capture_output=True
                 ).returncode:
                     missing.append(f"Deblur needs qiime {plugin} {command}")
-    for (key, value), workflows in active.items():
-        if (
-            key == "chimera"
-            and value.endswith("+uchime_ref")
-            and not (folder / "chimera.fa").is_file()
-        ):
-            missing.append(", ".join(sorted(workflows)) + " needs chimera.fa")
     if (folder / "primers.tsv").is_file() and not shutil.which("cutadapt"):
         missing.append(shared + " need cutadapt")
     if active["lulu", "defaults"] and not shutil.which("vsearch"):
@@ -84,7 +86,9 @@ def preflight(folder, selected, levels, opts, libs):
                     "Rscript",
                     "--vanilla",
                     "-e",
-                    'for(p in commandArgs(TRUE)) if(!requireNamespace(p, quietly=TRUE)) cat(p,"\\n"); if("dada2" %in% loadedNamespaces() && !"makeBinnedQualErrfun" %in% getNamespaceExports("dada2")) cat("no-binned\\n")',
+                    'for(p in commandArgs(TRUE)) if(!length(find.package(p,quiet=TRUE))) cat(p,"\\n")'
+                    if opts.get("plan_only")
+                    else 'for(p in commandArgs(TRUE)) if(!requireNamespace(p, quietly=TRUE)) cat(p,"\\n"); if("dada2" %in% loadedNamespaces() && !"makeBinnedQualErrfun" %in% getNamespaceExports("dada2")) cat("no-binned\\n")',
                     *packages,
                 ],
                 capture_output=True,
@@ -105,6 +109,17 @@ def preflight(folder, selected, levels, opts, libs):
                         "Warning: DADA2 makeBinnedQualErrfun unavailable. Using the standard error model.",
                         file=sys.stderr,
                     )
+    if opts.get("plan_only"):
+        if (
+            set(selected).intersection({"UNOISE", "OTU", "Swarm"})
+            and not (folder / "chimera.fa").is_file()
+        ):
+            missing.append(
+                "Optional chimera.fa not supplied. Reference screening omitted."
+            )
+        for message in missing:
+            print(message, file=sys.stderr)
+        return missing
     if missing:
         raise ValueError(
             "Missing requirements: "
@@ -233,6 +248,12 @@ def r_filter(counts, mode, opts, tmp):
         controls = {
             r["sample"] for r in tables.rows(opts["study_folder"] / "negatives.tsv")
         }
+        if not any(sum(counts[s].values()) for s in controls):
+            print(
+                f"{opts.get('run', '')}: decontam not estimable. All negative controls have zero counts. Counts unchanged.",
+                file=sys.stderr,
+            )
+            return counts
         args = [mode, *[int(s in controls) for s in names]]
         code = """
         a <- commandArgs(TRUE)

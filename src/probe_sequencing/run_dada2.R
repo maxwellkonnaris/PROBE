@@ -39,7 +39,21 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
                                 multithread = threads, verbose = debug_mode)
   write.csv(data.frame(RunAccession = ids, stats), file.path(folder, "summary.csv"), row.names = FALSE)
   if (nrow(stats) != length(ids)) stop("Missing sample in filter summary")
-  if (any(stats[, "reads.out"] < 1)) stop("Sample lost during filtering: ", paste(ids[stats[, "reads.out"] < 1], collapse = ", "))
+  all_ids <- ids
+  active <- stats[, "reads.out"] > 0
+  ids <- ids[active]
+  filt <- filt[active]
+  if (reverse) rev <- rev[active]
+  if (!any(active)) {
+    empty <- matrix(0L, length(all_ids), 0L, dimnames=list(all_ids, NULL))
+    saveRDS(empty, targets[1])
+    saveRDS(empty, targets[2])
+    writeLines(paste(c("feature", all_ids), collapse="\t"), file.path(outdir,"counts.tsv"))
+    writeLines("sample\tfragment\ttarget", file.path(outdir,"assignments.tsv"))
+    write.table(data.frame(sample=all_ids, input=stats[,1], filtered=0, denoised=0, combined=0, retained=0),
+                file.path(outdir,"tracking.tsv"), sep="\t", quote=FALSE, row.names=FALSE)
+    return(invisible(targets))
+  }
   infer <- function(paths, mate = 1L) {
     levels <- strsplit(bins, "/", fixed = TRUE)[[1]][mate]
     model <- dada2::loessErrfun
@@ -119,8 +133,17 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
     write.table(do.call(rbind, assignments), file.path(outdir, "assignments.tsv"),
                 sep = "\t", row.names = FALSE, quote = FALSE)
   }
-  write.table(data.frame(sample = ids, input = stats[,1], filtered = stats[,2],
-              denoised = vapply(f$fit, function(v) sum(dada2::getUniques(v)), numeric(1)),
+  restore <- function(x) {
+    all <- matrix(0L, length(all_ids), ncol(x), dimnames=list(all_ids, colnames(x)))
+    all[active,] <- x
+    all
+  }
+  counts <- restore(counts)
+  clean <- restore(clean)
+  denoised <- numeric(length(all_ids))
+  denoised[active] <- vapply(f$fit, function(v) sum(dada2::getUniques(v)), numeric(1))
+  write.table(data.frame(sample = all_ids, input = stats[,1], filtered = stats[,2],
+              denoised = denoised,
               combined = rowSums(counts), retained = rowSums(clean)),
               file.path(outdir, "tracking.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
   matrix_out <- function(x, name) {

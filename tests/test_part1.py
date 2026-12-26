@@ -11,6 +11,7 @@ from probe_sequencing import (
     cleanup,
     extra_workflows,
     settings,
+    tables,
     workflows,
 )
 
@@ -44,9 +45,7 @@ def test_main_rules_candidates_and_geometry(tmp_path):
         "80:80",
         "120:120",
     ]
-    assert {
-        r["source_url"] for r in levels if r["source"] == "source not checked"
-    } == settings.UNCHECKED
+    assert not any(r["source"] == "source not checked" for r in levels)
     candidates = {
         (r["workflow"], r["setting"], r["value"])
         for r in levels
@@ -129,7 +128,7 @@ def test_mothur_and_shared_taxonomy(tmp_path):
         )
         assert cleaned["library"] == expected
     assert original["library"] == dict(a=8, b=4, c=3)
-    for length, diffs in [(230, "2"), (400, "4")]:
+    for length, diffs in [(89, "1"), (230, "2"), (253, "2"), (399, "3"), (400, "4")]:
         _, menu, _ = settings.levels_for(
             "mothur", tmp_path, dict(amplicon_length=length), True, []
         )
@@ -286,6 +285,10 @@ def test_repository_synthetic_dada2_counts(tmp_path):
                 for j, pair in enumerate(pairs):
                     seq, q = pair[mate - 1]
                     out.write(b"@read%d/%d\n%s\n+\n%s\n" % (j, mate, seq, q))
+    for mate in (1, 2):
+        (tmp_path / f"blank_R{mate}.fastq").write_text(
+            f"@x/{mate}\n" + "A" * 72 + "\n+\n" + "!" * 72 + "\n"
+        )
     opts = dict(
         only=["DADA2"],
         seed=42,
@@ -298,8 +301,127 @@ def test_repository_synthetic_dada2_counts(tmp_path):
     )
     inventory = []
     libs, design, _, _ = workflows.plan(tmp_path, opts, inventory)
-    assert libs[0]["bins"] == "5:27:33:38/5:27:33:38"
-    matrices, _, _, errors = workflows.execute(libs, design, opts, inventory, {})
+    assert libs[0]["bins"] == "0:5:27:33:38/0:5:27:33:38"
+    matrices, tracking, _, errors = workflows.execute(libs, design, opts, inventory, {})
     assert not errors
+    assert matrices["W00001"]["final"].pop("blank") == {"Lost": 1}
+    assert (
+        next(r for r in tracking if r["sample"] == "blank" and r["step"] == "filtered")[
+            "reads_out"
+        ]
+        == 0
+    )
     for sample, c in matrices["W00001"]["final"].items():
         assert {reference[f]: n for f, n in c.items() if n} == truth[sample]
+
+
+def test_v4_cut_cap_and_missing_programs(tmp_path, monkeypatch, capsys):
+    from probe_sequencing import sensitivity
+
+    folder = tmp_path / "reads"
+    folder.mkdir()
+    for mate in (1, 2):
+        (folder / f"library_R{mate}.fq").write_text(
+            f"@r/{mate}\n" + "A" * 229 + "\n+\n" + "I" * 229 + "\n"
+        )
+    (folder / "taxonomy.tsv").write_text("feature\tlineage\nA\tArchaea\n")
+    monkeypatch.setattr(cleanup.shutil, "which", lambda name: None)
+    dest = tmp_path / "plan"
+    sensitivity.sensitivity(
+        dest, folder, workflows=True, plan_only=True, amplicon_length=253
+    )
+    levels = list(tables.rows(dest / "workflow_levels.tsv"))
+    assert [r["value"] for r in levels if r["setting"] == "truncation"] == [
+        "219:219",
+        "199:199",
+        "179:179",
+    ]
+    assert not any("uchime_ref" in r["value"] for r in levels)
+    assert (
+        sum(r["reason"] == "not varied: no chimera reference supplied" for r in levels)
+        == 3
+    )
+    assert {r["tier"] for r in levels if r["value"] == "extended"} == {"main"}
+    assert next(r for r in levels if r["setting"] == "diffs")["value"] == "2"
+    issues = (dest / "requirements.tsv").read_text()
+    assert all(
+        x in issues
+        for x in [
+            "mothur.tsv",
+            "alignment.fasta.gz",
+            "vsearch",
+            "lulu",
+            "Rscript",
+            "qiime",
+        ]
+    )
+    assert "mothur.tsv" in capsys.readouterr().err
+    (folder / "chimera.fa").touch()
+    assert any(
+        "uchime_ref" in r["value"]
+        for r in settings.catalog("OTU", folder, {}, True, [])
+    )
+
+
+def test_negative_counts_separate_before_summaries(tmp_path):
+    from probe_sequencing import sensitivity
+
+    folder = tmp_path / "reads"
+    folder.mkdir()
+    (folder / "negatives.tsv").write_text("sample\nblank\n")
+    tables.write_rows(
+        folder / "design.tsv",
+        [
+            dict(
+                run=w,
+                dataset="D",
+                workflow=w,
+                configuration=json.dumps({"x": [w, 1]}),
+                reason="test",
+            )
+            for w in ["one", "two"]
+        ],
+    )
+    tables.write_rows(
+        folder / "counts.tsv",
+        [
+            dict(run=w, sample=s, feature=f, count=n)
+            for w in ["one", "two"]
+            for s, f, n in [("A", "f", 4), ("B", "f", 6), ("blank", "unique", 999)]
+        ],
+    )
+    dest = tmp_path / "out"
+    sensitivity.sensitivity(dest, folder)
+    assert {r["sample"] for r in tables.rows(dest / "negative_counts.tsv")} == {"blank"}
+    for name in (
+        "native_counts",
+        "cell_variability",
+        "sample_metrics",
+        "effect_points",
+        "taxon_sources",
+    ):
+        text = (dest / (name + ".tsv")).read_text()
+        assert "blank" not in text and "unique" not in text
+
+
+def test_mothur_crash_keeps_exit_and_last_output(tmp_path, monkeypatch):
+    import gzip
+
+    (tmp_path / "alignment.fasta.gz").write_bytes(gzip.compress(b">test\nA\n"))
+    (tmp_path / "mothur.tsv").write_text("start\tend\tmax_length\n1\t250\t260\n")
+    monkeypatch.setattr(extra_workflows.shutil, "which", lambda _: "/usr/bin/vsearch")
+    monkeypatch.setattr(
+        extra_workflows.subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(
+            returncode=-11, stdout="working\nlast line", stderr=""
+        ),
+    )
+    with pytest.raises(ValueError, match="exit code -11.*last line"):
+        extra_workflows.mothur(
+            [],
+            dict(cutoff="0.03", maxhomop=8, diffs=2, dereplicate="t"),
+            dict(seed=1, threads=1),
+            tmp_path,
+            tmp_path,
+        )

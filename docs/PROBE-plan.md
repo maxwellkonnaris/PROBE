@@ -62,10 +62,10 @@ Never remove Archaea unless the user asks.
 
 | Step | Settings |
 |---|---|
-| Cut length | PROBE's quality-based cut; 20 bases shorter; 20 bases longer. Skip any that leave under 20 bases of overlap, or are longer than the reads |
+| Cut length | Quality cut capped at typical read length minus 10. Test 20 shorter and 20 longer. If 20 longer is infeasible, try 40 shorter. Skip any that leave under 20 bases of overlap, or are longer than the reads |
 | Expected errors (forward:reverse) | 2:2; 1:1; 2:5; 2:8 |
 | truncQ | 2; 11 |
-| Merging | minOverlap 12, maxMismatch 0; minOverlap 20 |
+| Merging | minOverlap 12, maxMismatch 0; minOverlap 20 (candidate) |
 | Error model | One per sequencing run. Standard model, or `makeBinnedQualErrfun` when the scores are binned and the installed DADA2 has it. If it is missing, warn. This is not varied |
 | Samples | Independent; pseudo; pooled |
 | Chimera method | Consensus for independent and pseudo; pooled for pooled. Not varied alone |
@@ -105,7 +105,7 @@ Counted abundance is pooled over all samples. Alpha stays at 2.
 | Ambiguous bases | 0. Not varied |
 | Longest repeat of one base (maxhomop) | 8; 12 |
 | Longest merged read, alignment start and end | From `mothur.tsv`. Not varied |
-| Pre-clustering differences | 1 per 100 bases of the amplicon, rounded, so 2 for V4; one fewer (candidate); one more (candidate) |
+| Pre-clustering differences | 1 per 100 bases of the amplicon, rounded down with a minimum of 1 (PROBE rule), so 2 for 253 bases; one fewer (candidate); one more (candidate) |
 | Chimeras | chimera.vsearch dereplicate=t (official tutorial); dereplicate=f (mothur default) |
 | Clustering | OptiClust 0.03; 0.01 (candidate) |
 
@@ -138,9 +138,16 @@ full-length ones. Compare it with the other workflows in three ways:
 In the full-length sequence view, write "different length" for Deblur. Never write
 "not detected" or 0.
 
+After DADA2 filtering, keep an empty sample as a zero row and record the
+loss. Use negatives.tsv controls for decontam and save their counts and
+tracking separately. Exclude controls from all biological summaries and tests.
+If chimera.fa is missing, omit only the reference screen and record
+"not varied: no chimera reference supplied". Report mothur exit codes and
+the end of its output on failure.
+
 ### Missing programs
 
-All six is the default. If a program or reference file is missing, stop before the
+Planning lists missing programs, packages and files without failing. All six is the default. If a required program or reference file is missing, stop before the
 run and list what is missing and which workflow needs it. Continue without a
 workflow only when the user leaves it out with `--only`. State the workflows used
 next to every result.
@@ -197,12 +204,13 @@ a decision is indispensable.
 
 - DADA2's tutorial gives an overlap allowance after trimming. It does not
   specify a 20-base `mergePairs` argument. That alternative is a candidate.
-- The mothur SOP removes Archaea too. The extended screen that keeps Archaea
-  is a candidate. The SOP uses two pre-clustering differences for V4. The
-  general rounding rule stays standard with `source needed`.
-- The four linked QIIME 2 pages for fold 1, 99% OTUs, joined reads and Deblur
-  minimums were unavailable. The affected values keep their original tiers
-  with `source not checked`. The Deblur trim rule is independent of those links.
+- The [soil study](https://doi.org/10.1186/s12866-024-03432-z) supports
+  removing organelles, eukaryotes and unassigned sequences while retaining
+  Archaea. This is a main setting.
+- The mothur SOP supports one difference per 100 bp. PROBE rounds down,
+  with a minimum of one. There is no region override.
+- The four QIIME 2 sources were verified by the project owner for fold 1,
+  OTU identity 99%, merged Deblur input and minimums 10 and 2.
 - The original candidates stay outside the main results. They cover Cutadapt
   error 0.2, UNOISE recruitment at 100%, OTU minimum 8, adjacent mothur
   pre-clustering differences, OptiClust 0.01, a ten-base shorter Deblur cut

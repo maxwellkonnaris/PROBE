@@ -18,9 +18,16 @@ def compare(
     include_halves=False,
     errors=None,
 ):
+    from .cleanup import negative_samples
+
+    negatives = (
+        negative_samples(folder) if any(r.get("workflow") for r in design) else set()
+    )
     groups, pairs = defaultdict(dict), defaultdict(dict)
     for r in tables.rows(folder / "groups.tsv", ["dataset", "sample", "group"]):
         d, s, group = r["dataset"], r["sample"], r["group"]
+        if s in negatives:
+            continue
         if not s or s in groups[d] or group not in (case, control):
             raise ValueError(
                 "Use one row per sample with the requested group labels in groups.tsv"

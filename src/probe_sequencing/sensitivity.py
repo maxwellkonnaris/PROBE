@@ -960,18 +960,19 @@ def sensitivity(
             "--finding-draws requires --joint, a case/control contrast and 20–10000 refits"
         )
     display_names = sample_labels(folder) if workflows else {}
+    from . import cleanup
+
+    negatives = cleanup.negative_samples(folder) if workflows else set()
     inventory = []
     extra_tables = {}
     if workflows and not precomputed:
         from tempfile import TemporaryDirectory
 
-        from . import cleanup, preparation
+        from . import preparation
 
-        if (folder / "primers.tsv").is_file() and not shutil.which("cutadapt"):
-            if plan_only:
-                raise ValueError(", ".join(selected) + " need cutadapt for primers.tsv")
-            cleanup.preflight(folder, selected, [], opts, list(reads.inventory(folder)))
-        scratch = TemporaryDirectory() if (folder / "primers.tsv").exists() else None
+        primers = (folder / "primers.tsv").is_file()
+        provisional = primers and not shutil.which("cutadapt")
+        scratch = TemporaryDirectory() if primers and not provisional else None
         libs = (
             preparation.trim(folder, Path(scratch.name), threads) if scratch else None
         )
@@ -980,7 +981,15 @@ def sensitivity(
 
         normalize(design, folder)
         extra_tables.update(workflow_levels=levels, quality_bins=quality)
+        if provisional:
+            for row in inventory:
+                row["primers_removed"] = "no, provisional plan without Cutadapt"
+        missing = cleanup.preflight(folder, selected, levels, opts, libs)
         if plan_only:
+            if provisional:
+                missing.append(
+                    "Provisional cuts use untrimmed lengths. Replan after installing Cutadapt."
+                )
             with tools.workdir(output) as root:
                 return reports.save(
                     root,
@@ -989,17 +998,26 @@ def sensitivity(
                     dict(runs=len(design), libraries=len(libs)),
                     dict(
                         design=design,
+                        requirements=[
+                            dict(
+                                status="optional"
+                                if m.startswith("Optional")
+                                else "missing",
+                                issue=m,
+                            )
+                            for m in missing
+                        ],
                         workflows=levels,
                         workflow_levels=levels,
                         quality_bins=quality,
                         sampling=inventory,
                     ),
                     [
-                        "Review quality and overlap. Primer trimming runs before planning when primers.tsv is present. Only a full plan freezes all levels."
+                        *missing,
+                        "Review quality and overlap. Primer trimming runs before planning when primers.tsv is present. Only a full plan freezes all levels.",
                     ],
                     opts,
                 )
-        cleanup.preflight(folder, selected, levels, opts, libs)
     env = runtime(
         {
             **opts,
@@ -1058,7 +1076,8 @@ def sensitivity(
                             raise ValueError(
                                 "Use role stress for forward-only Deblur comparisons."
                             )
-                shutil.copyfile(folder / "counts.tsv", root / "native_counts.tsv")
+                if not negatives:
+                    shutil.copyfile(folder / "counts.tsv", root / "native_counts.tsv")
             truth = {}
         elif workflows:
             tables.write_rows(root / "planned.tsv", design)
@@ -1072,14 +1091,48 @@ def sensitivity(
             )
             if scratch:
                 scratch.cleanup()
-            if matrices:
-                tables.write_rows(root / "native_counts.tsv", long_rows(matrices))
             truth = {}
         else:
             design, matrices, tracking, mappings, errors, truth = pilot(
                 folder, opts, inventory, traces
             )
+        if negatives:
+            controls = {}
+            for run, data in matrices.items():
+                for stage, cols in data.items():
+                    removed = {
+                        s: cols.pop(s) for s in sorted(negatives.intersection(cols))
+                    }
+                    if removed:
+                        controls.setdefault(run, {})[stage] = removed
+            if controls:
+                tables.write_rows(root / "negative_counts.tsv", long_rows(controls))
+            for name, rows in [
+                ("sampling", inventory),
+                ("step_reads", tracking),
+                ("quality_bins", extra_tables.get("quality_bins", [])),
+            ]:
+                extra_tables["negative_" + name] = [
+                    r for r in rows if r["sample"] in negatives
+                ]
+                rows[:] = [r for r in rows if r["sample"] not in negatives]
+            for labels, indices in traces.values():
+                for sample in negatives:
+                    indices.pop(sample, None)
+            mappings = {
+                (run, f): target
+                for (run, f), target in mappings.items()
+                if any(
+                    f in c
+                    for cols in matrices.get(run, {}).values()
+                    for c in cols.values()
+                )
+            }
+        if workflows and matrices and (not precomputed or negatives):
+            tables.write_rows(root / "native_counts.tsv", long_rows(matrices))
         for r in records(folder, "truth.tsv", "dataset sample feature count"):
+            if r["sample"] in negatives:
+                continue
             profile = truth.setdefault((r["dataset"], r["sample"]), {})
             if r["feature"] in profile:
                 raise ValueError("Duplicate truth coordinate")
@@ -1143,6 +1196,8 @@ def sensitivity(
             )
         blocks = {}
         for r in records(folder, "blocks.tsv", "dataset sample block"):
+            if r["sample"] in negatives:
+                continue
             key = r["dataset"], r["sample"]
             if key in blocks:
                 raise ValueError("Duplicate biological unit assignment")
@@ -1235,6 +1290,7 @@ def sensitivity(
         sections["study_groups"] = [
             {k: r[k] for k in ("dataset", "sample", "group")}
             for r in records(folder, "groups.tsv", "dataset sample group")
+            if r["sample"] not in negatives
         ]
         if null_splits:
             sections.update(
