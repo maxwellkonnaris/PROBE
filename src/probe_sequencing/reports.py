@@ -1,5 +1,7 @@
 """Portable reports. A manifest authenticates neither authorship nor input provenance."""
 
+import base64
+import gzip
 import json
 import platform
 from datetime import datetime, timezone
@@ -8,6 +10,19 @@ from itertools import islice
 from pathlib import Path
 
 from . import __version__, reads, tables
+
+
+INLINE_LIMIT = 9_000_000
+
+
+def display_values(value):
+    if isinstance(value, float):
+        return float(format(value, ".4g"))
+    if isinstance(value, (list, tuple)):
+        return [display_values(v) for v in value]
+    if isinstance(value, dict):
+        return {k: display_values(v) for k, v in value.items()}
+    return value
 
 
 def studio(destination, data=None, plot=None):
@@ -26,11 +41,55 @@ def studio(destination, data=None, plot=None):
         )
     data = dict(data, plot=plot)
     payload = (
-        json.dumps(data, allow_nan=False, ensure_ascii=True)
+        json.dumps(
+            display_values(data) if kind == "joint" else data,
+            allow_nan=False,
+            ensure_ascii=True,
+            separators=(",", ":") if kind == "joint" else None,
+        )
         .replace("<", r"\u003c")
         .replace(">", r"\u003e")
         .replace("&", r"\u0026")
     )
+    if kind == "joint" and len(payload) > INLINE_LIMIT:
+        packed = base64.b64encode(
+            gzip.compress(payload.encode(), compresslevel=4, mtime=0)
+        ).decode()
+        loader = ""
+        if len(packed) > INLINE_LIMIT:
+            with tables.output(Path(destination).with_suffix(".data.js")) as stream:
+                stream.write('window.probeData="' + packed + '";')
+            loader = (
+                '<script src="'
+                + Path(destination).with_suffix(".data.js").name
+                + '"></script>'
+            )
+            payload = "window.probeData"
+        else:
+            payload = '"' + packed + '"'
+        template = (
+            template.replace(
+                "<script>",
+                loader
+                + """<script>
+(async()=>{
+const encoded=/*REPORT*/null;
+const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+const unpacked=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+""",
+            )
+            .replace(
+                "const report=/*REPORT*/null",
+                "const report=await new Response(unpacked).json()",
+            )
+            .replace(
+                "</script></html>",
+                """})().catch(e=>{
+ document.body.textContent="Report data unavailable. Open in a current browser with any accompanying .data.js file in the same folder. "+e.message;
+});
+</script></html>""",
+            )
+        )
     with tables.output(destination) as stream:
         stream.write(template.replace("/*REPORT*/null", payload))
     return {"output": str(destination)}

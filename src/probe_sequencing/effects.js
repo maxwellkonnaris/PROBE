@@ -80,13 +80,14 @@ function scatter(rows,groups,plural,depth,target=$("figure"),domain=rows){
  }else label((left+right)/2,bottom+56,xLabel,21);
  label(-(top+bottom)/2,small?15:24,yLabel,small?14:21).setAttribute("transform","rotate(-90)");
  for(const row of points.slice().reverse()){
-   const dot=symbol(svg,row.group,x(row.mean),y(row.cv),small?4:5.7);
+   const dot=symbol(svg,main?row.group:[3,4][row.group],x(row.mean),y(row.cv),small?4:5.7);
    dot.dataset.sequence=row.id;
+   if(main&&row.missing){dot.setAttribute("stroke","#222");dot.setAttribute("stroke-width",1.2)}
    svgNode(dot,"title",{},row.id+" · Mean "+precise(row.mean)+" · SD / mean "+precise(row.cv)+" · Sampling SD / mean "+precise(row.error*100/row.mean));
  }
  groups.forEach(([name,desc],i)=>{
    const yy=bottom+(small?75:88)+i*26;
-   symbol(svg,i,left,yy,small?5:6);
+   symbol(svg,main?i:[3,4][i],left,yy,small?5:6);
    const node=label(left+16,yy+5,name+" · "+desc,small?13:17,"start");
    if((name+desc).length>48 && small){
      node.setAttribute("textLength",right-left-24);node.setAttribute("lengthAdjust","spacingAndGlyphs");
@@ -117,13 +118,15 @@ function consistency(data,sample,plural,scope){
  if(!ok||!comparison)return;
  const noun=plural.slice(0,-1),dependent=nice(noun)+"-dependent";
  const groups=[["Consistent","SD up to "+low+"% of the mean"],["Moderate","SD above "+low+"% through "+high+"% of the mean"],
-   ["Within sampling error","SD above "+high+"%, up to sampling SD"],
+   ["Smaller than read-sampling error","SD above "+high+"%, up to sampling SD"],
    [dependent,"SD above "+high+"% and above sampling SD"],["Low abundance","Mean below "+mean+"%"]];
  const values=sample?data.samples[sample].map(([id,,v,sources])=>[id,v[0],v[1],v[5],sources,null]):comparison.rows;
  const rows=values.map(([id,m,sd,means,sources,sampleSD])=>{
    const error=sources[0],cv=100*sd/m;
    const group=below(100*m,mean)?4:!below(low,cv)?0:!below(high,cv)?1:!below(error,sd)?2:3;
-   return {id,mean:m*100,sd:100*sd,means,cv,group,error:100*error,sources,sampleSD}
+   const missing=typeof comparison.causes[id]==="string";
+   const between=sd?Math.min(100,100*(sources[1]/sd)**2):null;
+   return {id,missing,between,mean:m*100,sd:100*sd,means,cv,group,error:100*error,sources,sampleSD}
  }).sort((a,b)=>b.mean-a.mean||a.id.localeCompare(b.id));
  const bins=groups.map((_,i)=>rows.filter(r=>r.group===i));
  const shares=bins.map(bin=>bin.reduce((n,r)=>n+r.mean,0));
@@ -136,7 +139,7 @@ function consistency(data,sample,plural,scope){
    el("p",count(bins[0].length,"consistent across "+plural)+" ("+percent(shares[0])+" of reads)."),
    el("p",count(bins[3].length,dependent.toLowerCase())+" ("+percent(shares[3])+" of reads)."),
    el("p",settingSummary),
-   el("p",count(bins[2].length,"within sampling error above the "+high+"% SD cutoff")+" ("+percent(shares[2])+" of reads).")
+   el("p",count(bins[2].length,"below read-sampling error above the "+high+"% SD cutoff")+" ("+percent(shares[2])+" of reads).")
  );
  $("summaryScope").textContent=scope;
  data.priority=new Set(bins[3].map(r=>r.id));
@@ -144,28 +147,29 @@ function consistency(data,sample,plural,scope){
    const cell=el("span");symbol(svgNode(cell,"svg",{width:21,height:20,"aria-hidden":true}),i,10,10,5.5);cell.append(name);
    return [cell,def,bins[i].length,percent(shares[i])];
  }));
- $("groupCaption").textContent=rows.length+" sequences. Each row is one group. The mean cutoff of "+mean+"% applies first. Shares use assigned reads. "+scope;
+ $("groupCaption").textContent=rows.length+" sequences. Each row is one group. The mean cutoff of "+mean+"% applies first. Shares use assigned reads. Smaller than read-sampling error. These differences are still caused by the pipeline. They are small compared with the uncertainty from sequencing depth. "+scope;
  variation(rows,groups,data,comparison,plural,scope,mean);
  const zeros=rows.filter(r=>!r.cv).length;
- $("legend").textContent="Each point is one sequence. SD is the variation between "+plural+", not measurement error. Both axes use log scales. The x-axis shows mean abundance and the y-axis shows SD relative to it. The line uses harmonic mean depth. Groups use each sample’s own depth. "+scope+(zeros?" Sequences with zero SD appear only in the tables ("+zeros+").":"");
+ $("legend").textContent="Each point is one sequence. SD is the variation between "+plural+", not measurement error. Both axes use log scales. The x-axis shows mean abundance and the y-axis shows SD relative to it. The line uses harmonic mean depth. Groups use each sample’s own depth. A dark outline marks sequences undetected in at least one "+noun+". "+scope+(zeros?" Sequences with zero SD appear only in the tables ("+zeros+").":"");
 
  function cause(r){
    const code=Object.hasOwn(comparison.causes,r.id)?comparison.causes[r.id]:null;
-   return typeof code==="number"?"changed by "+naming(data.settings[code]):code||"not determined";
+   const why=typeof code==="number"?"changed by "+naming(data.settings[code]):code||"not determined";
+   return (r.between>50?"mostly workflow · ":"")+why;
  }
  $("dependentTitle").textContent=dependent+" sequences";
  const toggle=$("showDependent");
  function show(all){
    const shown=all?bins[3]:bins[3].slice(0,20);
-   if(shown.length)table($("dependentTable"),["Sequence",...data.workflows,"Mean ± SD","Sampling SD","Cause"],
-     shown.map(r=>[r.id,...r.means.map(x=>precise(100*x)),precise(r.mean)+" ± "+precise(r.sd),precise(r.error),cause(r)]));
+   if(shown.length)table($("dependentTable"),["Sequence",...data.workflows,"Mean ± SD","Sampling SD","% between workflows","Cause"],
+     shown.map(r=>[r.id+(r.missing?" *":""),...r.means.map(x=>precise(100*x)),precise(r.mean)+" ± "+precise(r.sd),precise(r.error),r.between==null?"—":percent(r.between),cause(r)]));
    else $("dependentTable").replaceChildren();
    toggle.hidden=bins[3].length<=20;
    toggle.textContent=all?"Show first 20":"Show all "+bins[3].length;
    toggle.setAttribute("aria-expanded",String(all));toggle.onclick=()=>show(!all);
  }
  show(false);
- $("dependentNote").textContent=bins[3].length?"Each row is one "+dependent.toLowerCase()+" sequence, ordered by mean estimated relative abundance. Values are percentages of assigned reads. "+scope:"No sequences meet both cutoffs.";
+ $("dependentNote").textContent=bins[3].length?"Each row is one "+dependent.toLowerCase()+" sequence, ordered by mean estimated relative abundance. Abundances use assigned reads. % between workflows is the share of variance across pipelines. * Undetected in at least one "+noun+". "+scope:"No sequences meet both cutoffs.";
  $("settingsEffect").hidden=!data.settings.length;
  if(data.settings.length){
    table($("settingRows"),["Setting","Options compared","Mean change in relative abundance"],data.settings.map((setting,i)=>[naming(setting),setting[2].join(", "),precise(comparison.changes[i])]));
@@ -405,7 +409,13 @@ function sampleSection(d,views){
    else note.append(" · ");
    note.append("100 nothing shared");
    if(partial)note.append(". Only saved comparisons are used. "+(large?"Other pairs are omitted.":"N/A means the pair was not compared."));
-   if(large)pairTable(pairs);else heatmap(ids,pairs);
+   if(large){
+     $("pairSearch").ontoggle=()=>{
+       $("pairList").replaceChildren();
+       if($("pairSearch").open)pairTable(pairs);
+     };
+     $("pairSearch").ontoggle();
+   }else heatmap(ids,pairs);
  }
  select.onchange=show;show();
 }
@@ -520,11 +530,15 @@ function chart(node,w,h,name){
  svgNode(svg,"rect",{width:w,height:h,fill:"white"});
  return svg;
 }
+function roundStep(range){
+ const raw=range/4||1,unit=10**Math.floor(Math.log10(raw));
+ return unit*[1,2,5,10].find(n=>unit*n>=raw);
+}
 function boxPlot(summary){
  const small=matchMedia("(max-width: 650px)").matches;
  const width=small?410:810,left=small?130:170,right=width-32,bottom=summary.length*40+10;
  const svg=chart($("spreadPlot"),width,bottom+52,"Variation by source");
- const high=Math.max(1,...summary.map(r=>r[1][4]));
+ const peak=Math.max(...summary.map(r=>r[1][4]))||1,step=roundStep(peak),high=step*Math.ceil(peak/step);
  const x=v=>left+(right-left)*v/high;
  summary.forEach(([name,[lo,q1,median,q3,hi]],i)=>{
    const y=28+40*i;
@@ -534,7 +548,7 @@ function boxPlot(summary){
    svgNode(svg,"path",{d:"M"+x(median)+" "+(y-10)+"v20",stroke:"#133b51","stroke-width":2});
  });
  svgNode(svg,"path",{d:"M"+left+" "+bottom+"H"+right,stroke:"#172735"});
- for(let i=0;i<=4;i++)svgNode(svg,"text",{x:x(high*i/4),y:bottom+18,"text-anchor":"middle"},Number((high*i/4).toPrecision(3)));
+ for(let i=0;i<=Math.round(high/step);i++)svgNode(svg,"text",{x:x(step*i),y:bottom+18,"text-anchor":"middle"},Number((step*i).toPrecision(3)));
  svgNode(svg,"text",{x:(left+right)/2,y:bottom+42,"text-anchor":"middle"},"SD, as % of the mean");
 }
 function variation(rows,groups,data,comparison,plural,scope,cut){
@@ -646,12 +660,28 @@ function studyPanels(data,plural,scope){
      $("rankCaption").textContent="The table shows median Spearman correlation (range) for pairs of "+plural+". Each heatmap cell compares two "+plural+" by "+metricNames[metric].toLowerCase()+" across "+(metric===2?"sample pairs":"samples")+". Orange −1, white 0, blue +1. Constant ranks are undefined and excluded. "+scope;
    }
    $("rankMetric").onchange=heat;heat();
-   const pairsBySample=[];
-   samples.forEach((s,i)=>samples.slice(i+1).forEach(t=>{
-     const row=distances[pairsBySample.length];
-     pairsBySample.push([sampleName(s),sampleName(t),Math.min(...row).toFixed(3),Math.max(...row).toFixed(3),ratio(row)]);
-   }));
-   table($("ratioRows"),["Sample","Other sample","Lowest","Highest","Highest / lowest"],pairsBySample);
+   const details=$("distanceRatios"),target=$("ratioRows");
+   let start=0;
+   function page(){
+     target.replaceChildren();
+     if(!details.open)return;
+     const rows=[];
+     let offset=0;
+     for(let i=0;i<samples.length&&rows.length<50;i++){
+       const end=offset+samples.length-i-1;
+       for(let k=Math.max(start,offset);k<end&&rows.length<50;k++){
+         const row=distances[k];
+         rows.push([sampleName(samples[i]),sampleName(samples[i+1+k-offset]),Math.min(...row).toFixed(3),Math.max(...row).toFixed(3),ratio(row)]);
+       }
+       offset=end;
+     }
+     table(target,["Sample","Other sample","Lowest","Highest","Highest / lowest"],rows);
+     $("ratioCount").textContent=(start+1)+"–"+(start+rows.length)+" of "+distances.length;
+     $("ratioBack").disabled=!start;$("ratioNext").disabled=start+rows.length>=distances.length;
+   }
+   $("ratioNext").onclick=()=>{start+=50;page()};
+   $("ratioBack").onclick=()=>{start-=50;page()};
+   details.ontoggle=page;page();
  }
  $("pointColor").onchange=()=>ordinationPlot(ordination,runs,samples,data.workflows,scope);
  $("pointColor").onchange();
@@ -683,8 +713,9 @@ function ordinationPlot({xy,axes,landmarks,fractions},runs,samples,workflows,sco
  svgNode(svg,"path",{d:"M"+left+" 12V"+bottom+"H"+(width-26),fill:"none",stroke:"#222"});
  for(let dim=0;dim<axes;dim++){
    const center=averageOf(ranges[dim]),half=(dim?plotHeight:plotWidth)*.45/scale,lo=center-half,hi=center+half;
-   for(let i=0;i<=4;i++){
-     const v=lo+(hi-lo)*i/4,t=Number(v.toFixed(3));
+   const step=roundStep(hi-lo);
+   for(let i=Math.ceil(lo/step);i<=Math.floor(hi/step);i++){
+     const v=i*step,t=Number(v.toPrecision(5));
      if(dim)text(left-26,y(v)+4,t);else text(x(v),bottom+20,t);
    }
    const label="PCoA "+(dim+1)+" ("+percent(fractions[dim])+")";

@@ -204,6 +204,7 @@ body.workflow{background:white;color:#172735}
 #groupsTable td:nth-child(2),#settingRows td:nth-child(2),#dependentTable td:last-child{white-space:normal;min-width:185px}
 #groupsTable svg{vertical-align:middle;margin-right:6px}
 .workflow #sequences {padding-top:18px}
+#settingRows{max-height:none}
 #dependentTable:empty,#settingRows:empty{display:none}
 @media(max-width:600px){.workflow #intro .controls label{display:grid;grid-template-columns:1fr;width:100%;gap:4px}#consistency input{width:80px}.workflow #consistency .controls{gap:10px}.workflow main>section{padding:18px 0}.workflow #studyStats>div{flex:1 1 35%}}
 #dependentTable{max-height:none}
@@ -293,7 +294,7 @@ body.workflow{background:white;color:#172735}
 <div class="wrap" id="rankRows"></div>
 <label>Rank agreement<select id="rankMetric"><option>Observed sequences</option><option>Shannon index</option><option>Bray–Curtis distances</option></select></label>
 <div class="wrap" id="rankGrid"></div><p class="caption" id="rankCaption"></p>
-<details id="distanceRatios"><summary>Bray–Curtis differences by sample pair</summary><div class="wrap" id="ratioRows"></div></details>
+<details id="distanceRatios"><summary>Bray–Curtis differences by sample pair</summary><button id="ratioBack">Previous</button> <span id="ratioCount" aria-live="polite"></span> <button id="ratioNext">Next</button><div class="wrap" id="ratioRows"></div></details>
 </div>
 <p id="rankUnavailable" class="caption"></p>
 <div class="figureHead"><h3>Principal coordinates of Bray–Curtis distances</h3>
@@ -343,11 +344,11 @@ body.workflow{background:white;color:#172735}
 <p id="flagKey" class="small" hidden>Highlighted samples change at least as much when switching workflow as they differ from their closest compared sample.</p>
 <h3>Sample differences</h3>
 <p id="pairNote" class="small"></p>
-<div id="pairSearch" hidden>
+<details id="pairSearch" hidden><summary>Sample pairs</summary>
 <label>Find a pair<input type="search" id="pairQuery" placeholder="Sample name or ID"></label>
 <button id="pairBack">Previous</button><span id="pairCount" class="small" aria-live="polite"></span><button id="pairNext">Next</button>
-</div>
-<div id="pairGrid" class="wrap"></div><div id="pairList" class="wrap"></div>
+<div id="pairList" class="wrap"></div></details>
+<div id="pairGrid" class="wrap"></div>
 </section>
 <section class="overview"><div class="compare"><div><h3 id="exactTitle" hidden>Every different sequence counted separately</h3><div id="overview" class="wrap"></div></div>
 <div id="mergedPanel" hidden><h3>Near-identical sequences counted as one (97%)</h3><div id="mergedOverview" class="wrap"></div></div></div>

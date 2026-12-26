@@ -250,11 +250,13 @@ def check_matrix_exports(folder):
                 continue
             for index, metric in enumerate(("count", "relative"), 1):
                 assert row[index][:3] == [
-                    float(cell[metric + "_" + key])
+                    float(format(float(cell[metric + "_" + key]), ".4g"))
                     for key in ("mean", "sd", "sd_over_mean")
                 ]
                 means = json.loads(cell[metric + "_workflow_means"])
-                assert row[index][-1] == [means[w] for w in data["workflows"]]
+                assert row[index][-1] == [
+                    float(format(means[w], ".4g")) for w in data["workflows"]
+                ]
 
 
 def test_full_matrices_and_sparse_report(tmp_path):
@@ -329,11 +331,11 @@ def test_within_sample_workflow_weights_and_mock_exclusion(tmp_path):
     a, b = sorted(average["rows"])
     assert a[0] == "a" and b[0] == "b"
     variance = (65**2 + 15**2 + 2 * 25**2) / 4 / 100**2 / 2
-    assert a[1:3] == pytest.approx([0.125, variance**0.5])
+    assert a[1:3] == pytest.approx([0.125, variance**0.5], rel=0.001)
     assert a[3] == pytest.approx([0.25, 0])
-    assert a[4][0] ** 2 == pytest.approx(0.25 * 0.75 / 100 / 2)
-    assert a[4][1] ** 2 == pytest.approx(0.25**2 / 2)
-    assert a[4][2] ** 2 == pytest.approx(0.4**2 / 2)
+    assert a[4][0] ** 2 == pytest.approx(0.25 * 0.75 / 100 / 2, rel=0.001)
+    assert a[4][1] ** 2 == pytest.approx(0.25**2 / 2, rel=0.001)
+    assert a[4][2] ** 2 == pytest.approx(0.4**2 / 2, rel=0.001)
     assert a[5] == pytest.approx(0.125)
     assert a[1] + b[1] == pytest.approx(1)
     assert data["settings"] == [["A", "pool", ["one", "two"]]]
@@ -453,6 +455,9 @@ def instrument_report(folder):
       for(const view of options("resolution")){
         changeMenu("resolution",view);
         const data=(view==="1"?p.merged_sequences:p.sequences)[d];
+        requirePanel($("groupsTable").textContent.includes("Smaller than read-sampling error"),"sampling group");
+        requirePanel(getComputedStyle($("settingRows")).maxHeight==="none","settings height");
+        requirePanel([...$("workflowPlots").querySelectorAll("[data-sequence]")].every(n=>["#d66319","#b8b8b8"].includes(n.getAttribute("fill"))),"workflow symbols");
         const bins=[0,0,0,0,0];
         for(const [,mean,sd,,sources] of data.average.rows)bins[mean<.001?4:sd/mean<=.1?0:sd/mean<=.25?1:sd<=sources[0]?2:3]++;
         requirePanel(String(groupCounts())===String(bins),"group membership");
@@ -483,9 +488,12 @@ def instrument_report(folder):
       if(d==="single"){
         const saved=p.sequences[d].average;
         const rows=Array.from({length:28},(_,i)=>["feature"+i,1/28,0.03,[1/28],[.005,0,.03,.005],0]);
-        p.sequences[d].average={...saved,rows};
+        rows[0][4][1]=Math.sqrt(.98)*.03;
+        p.sequences[d].average={...saved,rows,causes:{feature0:"not detected by A"}};
         changeMenu("population","");
         requirePanel(!$("showDependent").hidden&&$("dependentTable").querySelectorAll("tbody tr").length===20,"twenty rows");
+        const first=$("dependentTable").querySelector("tbody tr");
+        requirePanel(first.cells[0].textContent.includes("*")&&first.textContent.includes("98.0%")&&first.lastChild.textContent.startsWith("mostly workflow"),"workflow variance");
         $("showDependent").click();
         requirePanel($("dependentTable").querySelectorAll("tbody tr").length===28,"expand all");
         $("showDependent").click();
@@ -494,6 +502,13 @@ def instrument_report(folder):
       }
       if(ids.length>30){
         requirePanel(!$("pairSearch").hidden&&$("pairGrid").hidden,"pair search");
+        requirePanel(!$("pairList").children.length,"closed pair table");
+        $("pairSearch").open=true;$("pairSearch").ontoggle();
+        requirePanel(!$("ratioRows").children.length,"closed ratio table");
+        $("distanceRatios").open=true;$("distanceRatios").ontoggle();
+        requirePanel($("ratioRows").querySelectorAll("tbody tr").length===50,"first pair page");
+        $("ratioNext").click();
+        requirePanel($("ratioCount").textContent.startsWith("51–100"),"second pair page");
         $("pairQuery").value=names.at(-1);$("pairQuery").dispatchEvent(new Event("input"));
         requirePanel($("pairList").querySelectorAll("tbody tr").length===ids.length-1,"pair matches");
         $("pairQuery").value="absent";$("pairQuery").dispatchEvent(new Event("input"));
@@ -810,3 +825,20 @@ def test_no_variation_does_not_prompt_review(tmp_path):
     assert {r["top_setting"] for r in tables.rows(dest / "dataset_summary.tsv")} == {
         "no variation"
     }
+
+
+def test_large_report_payload(tmp_path, monkeypatch):
+    import base64
+    import gzip
+
+    monkeypatch.setattr(reports, "INLINE_LIMIT", 10)
+    reports.studio(
+        tmp_path / "report.html",
+        dict(kind="joint"),
+        {"sample": "A</script>", "value": 0.1234567},
+    )
+    html = (tmp_path / "report.html").read_text()
+    assert '<script src="report.data.js">' in html
+    blob = (tmp_path / "report.data.js").read_text().split('"')[1]
+    data = json.loads(gzip.decompress(base64.b64decode(blob)))
+    assert data["plot"] == {"sample": "A</script>", "value": 0.1235}
