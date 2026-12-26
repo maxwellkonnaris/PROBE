@@ -122,6 +122,19 @@ def test_swaps_match_normal_counts_and_reuse_blocks(tmp_path):
     assert len(effects) == 8
     assert all(float(r["average_pct"]) == 0 for r in effects if r["step"] in "AD")
     assert any(float(r["average_pct"]) > 0 for r in effects)
+    mapped = defaultdict(Counter)
+    for r in tables.rows(base / "merged_counts.tsv"):
+        if r["feature"].startswith("SR-"):
+            mapped[r["run"], r["sample"]][r["feature"]] += int(r["count"])
+    for r in tables.rows(out / "merged_step_changes.tsv"):
+        if r["position"] in ("1", "4"):
+            side, key = (
+                (PAIR[0], "before") if r["position"] == "1" else (PAIR[1], "after")
+            )
+            row = mapped[runs[side], r["sample"]]
+            assert float(r[key]) == row[r["feature"]] / sum(row.values())
+    assert list(tables.rows(out / "merged_step_effects.tsv"))
+    assert (out / "merged_step_map.tsv").is_file()
     (src / "unexpected.txt").write_text("changed")
     with pytest.raises(ValueError, match="inputs do not match"):
         swaps.swaps(base, src, tmp_path / "mismatch")
@@ -147,3 +160,104 @@ def test_rows_include_sequences_absent_from_one_sample():
         for r in rows
         if r["sample"] == "first" and r["feature"] == "b"
     )
+
+
+def test_unmeasurable_swarm_order_and_merged_read_flags(tmp_path):
+    pair = ("DADA2", "Swarm")
+    results = {}
+    for _, path in swaps.paths(*pair):
+        for state in path:
+            n = 25 if state[1] == state[3] == "Swarm" else 0
+            results[state] = {"sample": Counter(a=100 - n, b=n)}
+    rows = list(swaps.compare(pair, results))
+    effects = {r["step"]: r for kind, r in rows if kind == "effect"}
+    d = effects["D"]
+    assert d["ABCD_pct"] == 25 and d["DCBA_pct"] is None
+    assert d["average_pct"] == d["lowest_pct"] == d["highest_pct"] == 25
+    assert d["note"] == "DCBA cannot be measured in this order"
+    tables.write_rows(tmp_path / "effects.tsv", effects.values())
+    assert list(tables.rows(tmp_path / "effects.tsv"))[-1]["DCBA_pct"] == ""
+    assert {s for s, r in effects.items() if r["ABCD_dada2_on_merged"]} == {"A", "B"}
+    assert not any(r["DCBA_dada2_on_merged"] for r in effects.values())
+    assert effects["B"]["lowest_dada2_on_merged"]
+    assert not effects["B"]["highest_dada2_on_merged"]
+    assert effects["B"]["average_dada2_on_merged"]
+    for kind, r in rows:
+        if kind == "change":
+            assert r["before_dada2_on_merged"] == (
+                r["order"] == "ABCD" and r["step"] == "B"
+            )
+            assert r["after_dada2_on_merged"] == (
+                r["order"] == "ABCD" and r["step"] == "A"
+            )
+            assert (r["change"] is None) == (r["order"] == "DCBA" and r["step"] == "D")
+    assert not any(
+        v
+        for _, r in swaps.compare(pair, results, paired=False)
+        for k, v in r.items()
+        if k.endswith("dada2_on_merged")
+    )
+
+
+@pytest.mark.skipif(not shutil.which("vsearch"), reason="needs VSEARCH")
+def test_merged_swaps_preserve_depth_and_match_transient_sequences(tmp_path):
+    rng = random.Random(90)
+    seq = "".join(rng.choices("ACGT", k=100))
+    close = seq[:42] + ("C" if seq[42] == "A" else "A") + seq[43:]
+    tables.write_rows(
+        tmp_path / "merged_map.tsv",
+        [dict(feature="a", representative="a", main_reads=100)],
+    )
+    mapping = swaps.merged_lookup(tmp_path, {"a": seq, "b": close}, 1)
+    assert mapping == {"a": "a", "b": "a"}
+    pair = ("DADA2", "Swarm")
+    states = {
+        state: {
+            "lib": Counter(a=75, b=25)
+            if state[1] == state[3] == "Swarm"
+            else Counter(a=100)
+        }
+        for _, path in swaps.paths(*pair)
+        for state in path
+    }
+    assert swaps.write_comparisons(tmp_path, {pair: states}, True) == 16
+    assert swaps.write_comparisons(tmp_path, {pair: states}, True, mapping) == 8
+    effects = list(tables.rows(tmp_path / "merged_step_effects.tsv"))
+    assert all(float(r["highest_pct"]) == 0 for r in effects)
+    assert effects[-1]["DCBA_pct"] == ""
+    assert effects[0]["ABCD_dada2_on_merged"] == "True"
+    assert list(tables.rows(tmp_path / "step_effects.tsv"))[-1]["average_pct"] == "25.0"
+    assert all(
+        float(r["before"]) == float(r["after"]) == 1
+        for r in tables.rows(tmp_path / "merged_step_changes.tsv")
+    )
+
+
+def test_clustering_effect_ranges_by_resolution(tmp_path):
+    pair = ("DADA2", "OTU")
+    states = {}
+    for order, path in swaps.paths(*pair):
+        offset = order.index("B") + 1
+        moved, merged = (25, 14) if order == "ABCD" else (24, 15)
+        # Only the adjacent states on either side of B matter for this check.
+        for i, state in enumerate(path):
+            row = Counter(a=100)
+            if i == offset:
+                row = Counter(a=100 - moved, similar=moved - merged, other=merged)
+            states[state] = {"sample": row}
+    for mapping, expected in [
+        (None, (25, 24)),
+        ({"a": "a", "similar": "a", "other": "other"}, (14, 15)),
+    ]:
+        swaps.write_comparisons(tmp_path, {pair: states}, True, mapping)
+        file = "merged_step_effects.tsv" if mapping else "step_effects.tsv"
+        b = next(r for r in tables.rows(tmp_path / file) if r["step"] == "B")
+        assert [float(b[k]) for k in ("ABCD_pct", "DCBA_pct")] == pytest.approx(
+            expected
+        )
+        assert [float(b[k]) for k in ("lowest_pct", "highest_pct")] == pytest.approx(
+            sorted(expected)
+        )
+        assert (
+            b["ABCD_dada2_on_merged"] == "True" and b["DCBA_dada2_on_merged"] == "False"
+        )

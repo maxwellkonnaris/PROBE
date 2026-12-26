@@ -9,7 +9,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import extra_workflows as extra
-from . import pipelines, preparation, reads, reports, sensitivity, tables, tools
+from . import (
+    pipelines,
+    preparation,
+    reads,
+    reports,
+    resolution,
+    sensitivity,
+    tables,
+    tools,
+)
 from . import workflows as wf
 
 STEPS = dict(
@@ -404,14 +413,20 @@ def runner(cache, libs, configs, opts):
     return evaluate
 
 
-def project(counts, start, stop):
+def project(counts, start, stop, sequences=None):
     projected = {}
     for sample, row in counts.items():
         result = Counter()
         for seq, n in row.items():
             region = seq[start:stop].upper()
             if len(region) == stop - start and not set(region) - set("ACGT"):
-                result["SR-" + hashlib.sha256(region.encode()).hexdigest()[:12]] += n
+                feature = "SR-" + hashlib.sha256(region.encode()).hexdigest()[:12]
+                if (
+                    sequences is not None
+                    and sequences.setdefault(feature, region) != region
+                ):
+                    raise ValueError("Conflicting shared sequence for " + feature)
+                result[feature] += n
         if not result:
             raise ValueError(
                 f"No assigned reads for {sample}. Relative abundance is undefined."
@@ -430,7 +445,40 @@ def paths(left, right):
         yield order, states
 
 
-def compare(pair, results):
+UNMEASURABLE = "cannot be measured in this order"
+
+
+def merged_dada(state, paired):
+    return paired and state[0] != "DADA2" and state[1] == "DADA2"
+
+
+def effect_summary(values, flagged):
+    available = [v for v in values.values() if v is not None]
+    low, high = min(available), max(available)
+    missing = [order for order, v in values.items() if v is None]
+    if missing:
+        note = f"{missing[0]} {UNMEASURABLE}"
+    elif high - low > 5 + 1e-12:
+        note = "depends on the other steps"
+    else:
+        note = ""
+    flagged_values = {values[o] for o in flagged if values[o] is not None}
+    return dict(
+        ABCD_pct=values["ABCD"],
+        DCBA_pct=values["DCBA"],
+        average_pct=math.fsum(available) / len(available),
+        lowest_pct=low,
+        highest_pct=high,
+        note=note,
+        ABCD_dada2_on_merged="ABCD" in flagged,
+        DCBA_dada2_on_merged="DCBA" in flagged,
+        average_dada2_on_merged=bool(flagged_values),
+        lowest_dada2_on_merged=low in flagged_values,
+        highest_dada2_on_merged=high in flagged_values,
+    )
+
+
+def compare(pair, results, *, paired=True):
     """Use one feature union across both paths, including transient sequences."""
     left, right = pair
     features = sorted(
@@ -438,12 +486,21 @@ def compare(pair, results):
     )
     for sample in results[(left,) * 4]:
         effects = defaultdict(dict)
+        flagged = defaultdict(set)
         for order, states in paths(left, right):
             rows = [results[state][sample] for state in states]
             totals = [sum(row.values()) for row in rows]
             if not all(totals):
                 raise ValueError(f"Zero assigned reads for {sample}")
             for i, step in enumerate(order):
+                transition = states[i : i + 2]
+                # Swarm's support filter can only act on its own seeds.
+                unavailable = step == "D" and any(
+                    state[3] == "Swarm" and state[1] != "Swarm" for state in transition
+                )
+                pre, post = (merged_dada(state, paired) for state in transition)
+                if pre or post:
+                    flagged[step].add(order)
                 moves = []
                 for feature in features:
                     before = rows[i][feature] / totals[i]
@@ -461,13 +518,16 @@ def compare(pair, results):
                             step=step,
                             before=before,
                             after=after,
-                            change=after - before,
+                            change=None if unavailable else after - before,
                             purpose=DIAGNOSTIC,
+                            before_dada2_on_merged=pre,
+                            after_dada2_on_merged=post,
+                            change_dada2_on_merged=pre or post,
+                            note=UNMEASURABLE if unavailable else "",
                         ),
                     )
-                effects[step][order] = 50 * math.fsum(moves)
+                effects[step][order] = None if unavailable else 50 * math.fsum(moves)
         for step in STEPS:
-            x, y = (effects[step][o] for o in ORDERS)
             yield (
                 "effect",
                 dict(
@@ -476,12 +536,73 @@ def compare(pair, results):
                     sample=sample,
                     step=step,
                     name=STEPS[step],
-                    ABCD_pct=x,
-                    DCBA_pct=y,
-                    average_pct=(x + y) / 2,
-                    note="depends on the other steps" if abs(x - y) > 5 + 1e-12 else "",
+                    **effect_summary(effects[step], flagged[step]),
                 ),
             )
+
+
+def merged_lookup(directory, sequences, threads):
+    """Use the study's main-run centroids even for sequences unique to a swap."""
+    saved = directory / "merged_map.tsv"
+    abundance = Counter()
+    original = {}
+    if saved.exists():
+        for row in tables.rows(saved):
+            if int(row["main_reads"]):
+                abundance[row["feature"]] = int(row["main_reads"])
+                original[row["feature"]] = row["representative"]
+    else:
+        main = {
+            r["run"]
+            for r in tables.rows(directory / "design.tsv")
+            if r["role"] == "choice"
+        }
+        for row in tables.rows(directory / "counts.tsv"):
+            f = row["feature"]
+            if (
+                row["run"] in main
+                and row["stage"] == "final"
+                and f in sequences
+                and int(row["count"])
+            ):
+                abundance[f] += int(row["count"])
+    if not abundance or abundance.keys() - sequences.keys():
+        raise ValueError("Missing main sequences for the 97% comparison")
+    mapping = resolution.cluster(sequences, abundance, threads)
+    if any(mapping[f] != rep for f, rep in original.items()):
+        raise ValueError("97% centroids disagree with the original report")
+    return mapping
+
+
+def merge_counts(matrix, mapping):
+    merged = {}
+    for sample, row in matrix.items():
+        result = merged[sample] = Counter()
+        for f, n in row.items():
+            result[mapping[f]] += n
+    return merged
+
+
+def write_comparisons(root, comparisons, paired, mapping=None):
+    prefix = "merged_" if mapping is not None else ""
+    effects = []
+
+    def changes():
+        for pair, states in comparisons.items():
+            if mapping is not None:
+                states = {
+                    state: merge_counts(matrix, mapping)
+                    for state, matrix in states.items()
+                }
+            for kind, row in compare(pair, states, paired=paired):
+                if kind == "effect":
+                    effects.append(row)
+                else:
+                    yield row
+
+    count = tables.write_rows(root / (prefix + "step_changes.tsv"), changes())
+    tables.write_rows(root / (prefix + "step_effects.tsv"), effects)
+    return count
 
 
 def swaps(directory, inputs, output, cache=None):
@@ -579,60 +700,55 @@ def swaps(directory, inputs, output, cache=None):
             for key in ("Fastq1", "Fastq2"):
                 if r[key]:
                     r[key] = parent / r[key]
+        paired = bool(libs[0]["Fastq2"])
         evaluate = runner(blocks, libs, configs, opts)
-        endpoints = {}
+        sequences = {
+            r["feature"]: r["sequence"].upper()
+            for r in tables.rows(directory / "shared_regions.tsv")
+        }
+        evaluated = {}
+        comparisons = {}
         audit = []
-        effects = []
-
-        def changes():
-            for pair in pairs:
-                states = {}
-                for order, path in paths(*pair):
-                    for index, state in enumerate(path):
-                        if state not in states:
-                            if state not in endpoints:
-                                native, keys = evaluate(*state)
-                                states[state] = (project(native, *window), keys)
-                                if len(set(state)) == 1:
-                                    if native != normal[state[0]]:
-                                        raise ValueError(
-                                            f"{state[0]} endpoint differs from the verified native counts"
-                                        )
-                                    endpoints[state] = states[state]
-                            else:
-                                states[state] = endpoints[state]
-                        audit.append(
-                            dict(
-                                workflow_from=pair[0],
-                                workflow_to=pair[1],
-                                order=order,
-                                position=index,
-                                **dict(zip(STEPS, state)),
-                                **{
-                                    k + "_hash": v
-                                    for k, v in zip(STEPS, states[state][1])
-                                },
-                                purpose=DIAGNOSTIC
-                                if 0 < index < 4
-                                else "verified baseline",
+        for pair in pairs:
+            states = comparisons[pair] = {}
+            for order, path in paths(*pair):
+                for index, state in enumerate(path):
+                    if state not in evaluated:
+                        native, keys = evaluate(*state)
+                        if len(set(state)) == 1 and native != normal[state[0]]:
+                            raise ValueError(
+                                f"{state[0]} endpoint differs from the verified native counts"
                             )
+                        evaluated[state] = (project(native, *window, sequences), keys)
+                    states[state], keys = evaluated[state]
+                    audit.append(
+                        dict(
+                            workflow_from=pair[0],
+                            workflow_to=pair[1],
+                            order=order,
+                            position=index,
+                            dada2_on_merged=merged_dada(state, paired),
+                            **dict(zip(STEPS, state)),
+                            **{k + "_hash": v for k, v in zip(STEPS, keys)},
+                            purpose=DIAGNOSTIC
+                            if 0 < index < 4
+                            else "verified baseline",
                         )
-                for kind, row in compare(
-                    pair, {state: v[0] for state, v in states.items()}
-                ):
-                    if kind == "effect":
-                        effects.append(row)
-                    else:
-                        yield row
-
-        n = tables.write_rows(root / "step_changes.tsv", changes())
-        tables.write_rows(root / "step_effects.tsv", effects)
+                    )
+        mapping = merged_lookup(directory, sequences, opts["threads"])
+        tables.write_rows(
+            root / "merged_step_map.tsv",
+            (dict(feature=f, representative=mapping[f]) for f in sorted(mapping)),
+        )
+        n = write_comparisons(root, comparisons, paired)
+        merged_n = write_comparisons(root, comparisons, paired, mapping)
         tables.write_rows(root / "step_paths.tsv", audit)
         (root / "context.json").write_text(json.dumps(context, indent=2))
         return dict(
             output=str(root),
             pairs=len(pairs),
             changes=n,
+            merged_changes=merged_n,
             blocks_built=blocks.built,
             blocks=len(blocks.seen),
         )

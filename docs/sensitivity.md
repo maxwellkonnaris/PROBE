@@ -389,7 +389,7 @@ Identical regions are combined before scoring. Native features that contain exac
 
 ### Descriptive report precision
 
-Table 2 shows the percentage of variation across pipelines attributable to differences between workflow means. It uses the ratio of the two variances averaged over samples. Above 50%, the cause begins with “mostly workflow”. An asterisk and a dark plot outline mark a sequence missing from at least one pipeline in the selected view. The smaller than read-sampling error group compares pipeline SD with binomial sampling SD.
+Table 2 shows the percentage of variation across pipelines attributable to differences between workflow means. It uses the ratio of the two variances averaged over samples. Above 50%, the cause begins with “mostly workflow”. An asterisk and a dark plot outline mark a sequence missing from at least one pipeline in the selected view. Low-abundance points have no outline. The smaller than read-sampling error group compares pipeline SD with binomial sampling SD.
 
 HTML uses four significant digits for measurements. TSVs retain full precision. Large reports use gzip in the browser. If a `report.data.js` file accompanies `report.html`, keep them together when moving the report. Pair tables load on demand in pages of 50.
 
@@ -409,7 +409,11 @@ The default paths compare DADA2 with UNOISE, OTU and Swarm when available, plus 
 For mixed paths, VSEARCH merges DADA2-filtered mates for clustering or recruitment. DADA2 treats merged inputs from another workflow as single reads. Swarm’s exclusion of ambiguous bases applies before single-read inference. These combinations are used only to find the cause. They never enter the main report, groups, SDs or findings.
 
 - `step_changes.tsv` gives the fraction before and after each switch and the signed change for every sample and sequence in either path, including zeros in samples where the sequence never occurs. The denominator is reads assigned to the original shared sequence window. The four signed changes sum to the endpoint difference. Multiply by 100 for percentage points.
-- `step_effects.tsv` gives half the sum of absolute changes times 100, separately by order and averaged over both. “Depends on the other steps” marks a gap above five percentage points. Step sizes can overlap and need not add to the endpoint distance.
+- `step_effects.tsv` gives half the sum of absolute changes times 100, for each order, with the average, lowest and highest values. If Swarm counting would act on another method’s sequences, that order and its signed change stay blank. The note identifies the unavailable order. All three summaries use the single measurable value. A measured zero still counts. “Depends on the other steps” marks a gap above five percentage points. Step sizes can overlap and need not add to the endpoint distance.
 - `step_paths.tsv` records each intermediate combination with its cached block identifiers. `context.json` records input fingerprints, software, threads and seed. The native DADA2 driver saves the filtered mates and pre-chimera counts together. PROBE reuses them across paths.
+
+The same comparisons appear in `merged_step_changes.tsv` and `merged_step_effects.tsv` after adding counts at 97% identity. The main study defines the centroids. Sequences unique to the diagnostic that have no match keep their own IDs. `merged_step_map.tsv` links each exact sequence to its representative. The two views share `step_paths.tsv`.
+
+Columns ending in `dada2_on_merged` mark values that use DADA2 on already merged paired reads. This applies to the intermediate state and both switches touching it. The average inherits the flag if either contributing order uses that state. A minimum or maximum inherits it if a flagged order attains that value, including ties. Single-end input does not trigger this flag.
 
 The cache contains intermediate reads. Keep it local. To resume or repeat with a fresh output directory, supply `--cache diagnostic/cache` or choose a shared cache on the first run. PROBE verifies saved blocks before reuse.

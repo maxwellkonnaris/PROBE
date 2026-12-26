@@ -82,7 +82,8 @@ function scatter(rows,groups,plural,depth,target=$("figure"),domain=rows){
  for(const row of points.slice().reverse()){
    const dot=symbol(svg,main?row.group:[3,4][row.group],x(row.mean),y(row.cv),small?4:5.7);
    dot.dataset.sequence=row.id;
-   if(main&&row.missing){dot.setAttribute("stroke","#222");dot.setAttribute("stroke-width",1.2)}
+   if(main&&row.group===4)dot.setAttribute("stroke","none");
+   else if(main&&row.missing){dot.setAttribute("stroke","#222");dot.setAttribute("stroke-width",1.2)}
    svgNode(dot,"title",{},row.id+" · Mean "+precise(row.mean)+" · SD / mean "+precise(row.cv)+" · Sampling SD / mean "+precise(row.error*100/row.mean));
  }
  groups.forEach(([name,desc],i)=>{
@@ -150,7 +151,7 @@ function consistency(data,sample,plural,scope){
  $("groupCaption").textContent=rows.length+" sequences. Each row is one group. The mean cutoff of "+mean+"% applies first. Shares use assigned reads. Smaller than read-sampling error. These differences are still caused by the pipeline. They are small compared with the uncertainty from sequencing depth. "+scope;
  variation(rows,groups,data,comparison,plural,scope,mean);
  const zeros=rows.filter(r=>!r.cv).length;
- $("legend").textContent="Each point is one sequence. SD is the variation between "+plural+", not measurement error. Both axes use log scales. The x-axis shows mean abundance and the y-axis shows SD relative to it. The line uses harmonic mean depth. Groups use each sample’s own depth. A dark outline marks sequences undetected in at least one "+noun+". "+scope+(zeros?" Sequences with zero SD appear only in the tables ("+zeros+").":"");
+ $("legend").textContent="Each point is one sequence. SD is the variation between "+plural+", not measurement error. Both axes use log scales. The x-axis shows mean abundance and the y-axis shows SD relative to it. The line uses harmonic mean depth. Groups use each sample’s own depth. At or above the mean cutoff, a dark outline marks sequences undetected in at least one "+noun+". "+scope+(zeros?" Sequences with zero SD appear only in the tables ("+zeros+").":"");
 
  function cause(r){
    const code=Object.hasOwn(comparison.causes,r.id)?comparison.causes[r.id]:null;
@@ -713,10 +714,12 @@ function ordinationPlot({xy,axes,landmarks,fractions},runs,samples,workflows,sco
  svgNode(svg,"path",{d:"M"+left+" 12V"+bottom+"H"+(width-26),fill:"none",stroke:"#222"});
  for(let dim=0;dim<axes;dim++){
    const center=averageOf(ranges[dim]),half=(dim?plotHeight:plotWidth)*.45/scale,lo=center-half,hi=center+half;
-   const step=roundStep(hi-lo);
+   let step=roundStep(hi-lo);
+   if(Math.floor(hi/step)-Math.ceil(lo/step)<2)step/=2;
    for(let i=Math.ceil(lo/step);i<=Math.floor(hi/step);i++){
      const v=i*step,t=Number(v.toPrecision(5));
-     if(dim)text(left-26,y(v)+4,t);else text(x(v),bottom+20,t);
+     const tick=dim?text(left-26,y(v)+4,t):text(x(v),bottom+20,t);
+     tick.dataset.axis=dim?"y":"x";
    }
    const label="PCoA "+(dim+1)+" ("+percent(fractions[dim])+")";
    if(dim)text(-bottom/2,14,label).setAttribute("transform","rotate(-90)");

@@ -458,6 +458,11 @@ def instrument_report(folder):
         requirePanel($("groupsTable").textContent.includes("Smaller than read-sampling error"),"sampling group");
         requirePanel(getComputedStyle($("settingRows")).maxHeight==="none","settings height");
         requirePanel([...$("workflowPlots").querySelectorAll("[data-sequence]")].every(n=>["#d66319","#b8b8b8"].includes(n.getAttribute("fill"))),"workflow symbols");
+        const axes=data.diversity.ordination.axes;
+        for(const axis of ["x","y"].slice(0,axes)){
+          const ticks=[...$("ordination").querySelectorAll('[data-axis="'+axis+'"]')];
+          requirePanel(new Set(ticks.map(t=>t.textContent)).size>=3,"PCoA tick labels "+axis);
+        }
         const bins=[0,0,0,0,0];
         for(const [,mean,sd,,sources] of data.average.rows)bins[mean<.001?4:sd/mean<=.1?0:sd/mean<=.25?1:sd<=sources[0]?2:3]++;
         requirePanel(String(groupCounts())===String(bins),"group membership");
@@ -473,6 +478,7 @@ def instrument_report(folder):
         const svg=$("figure").querySelector("svg");
         requirePanel(svg&&svg.firstElementChild.getAttribute("fill")==="white","print background");
         requirePanel([...svg.querySelectorAll("[data-sequence]")].every(n=>n.querySelector("title").textContent.includes(n.dataset.sequence)),"point identity");
+        requirePanel([...svg.querySelectorAll('[data-sequence][fill="#b8b8b8"]')].every(n=>n.getAttribute("stroke")==="none"),"no low abundance outlines");
         requirePanel($("settingRows").querySelectorAll("tbody tr").length===data.settings.length,"matched settings");
         changeMenu("population",ids.at(-1));
         requirePanel($("legend").textContent.includes(names.at(-1)),"sample caption");
