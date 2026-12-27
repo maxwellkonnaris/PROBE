@@ -266,6 +266,18 @@ body.workflow{background:white;color:#172735}
 #uncertainty button{cursor:pointer;border:1px solid #9cb2be;border-radius:6px;background:white;color:#214d69;font:inherit;padding:6px 14px}
 #uncertainty button:disabled{opacity:.42;cursor:default}
 #uncertainty button:focus-visible,#uncertainty input:focus-visible{outline:3px solid #297594}
+#taxonomy .controls{display:flex;gap:12px;flex-wrap:wrap}
+#taxonomy select{max-width:min(78vw,620px)}
+#taxonomy .wrap{margin:12px 0 20px}
+#taxonomy :is(th,td):not(:first-child){text-align:right}
+#taxTable{max-height:410px}
+#taxTable button{border:none;background:none;font:inherit;color:#225a80;text-align:left;cursor:pointer;text-decoration:underline}
+#taxTable tr{cursor:pointer}
+#taxTable .taxDetail{cursor:auto;overflow-wrap:anywhere;white-space:normal;background:#f3f7fa}
+#taxBars>div{display:grid;grid-template-columns:minmax(105px,28%) 1fr;align-items:center;gap:12px;font-size:14px;margin:6px 0}
+#taxBars span{overflow-wrap:anywhere}
+#taxBars .uStack{margin:0;height:17px;background:#f0f3f5;font-size:12px}
+#taxKey{margin:25px 0 12px}
 #uStage{padding:16px 0;border-block:1px solid #d8e1e6}
 #uStage h3{margin:0;font-size:17px}
 #uStage .figureHead{gap:8px;justify-content:flex-start}
@@ -367,6 +379,23 @@ body.workflow{background:white;color:#172735}
 <section id="dependent" hidden><h2 id="dependentTitle"></h2>
 <h3>Table 2. Estimated relative abundance by workflow</h3>
 <div class="wrap" id="dependentTable"></div><button hidden id="showDependent" aria-controls="dependentTable"></button><p class="caption" id="dependentNote"></p></section>
+<section id="taxonomy" hidden>
+<h2>Taxonomy and genus</h2>
+<p id="taxNotice" class="caption"></p>
+<div id="taxContent">
+<div class="controls">
+<label>Rank<select id="taxRank"><option value="genus">Genus</option><option value="family">Family</option><option value="phylum">Phylum</option></select></label>
+<label>Bootstrap cutoff<select id="taxCut"></select></label></div>
+<div id="taxSummary" class="wrap"></div>
+<div id="taxPairPanel"><label>Database pair<select id="taxPair"></select></label>
+<div class="wrap" id="taxGroups"></div><p id="taxChanged" class="caption"></p></div>
+<div id="taxKey" class="uKey"></div><div id="taxBars"></div>
+<p class="caption" id="taxBarNote"></p>
+<label>Search names<input type="search" id="taxSearch"></label>
+<p class="caption" id="taxCount"></p>
+<div id="taxTable" class="wrap"></div>
+<p class="caption">A database difference is not an error. The true composition is unknown.</p>
+</div></section>
 <section id="uncertainty" hidden>
 <h2>Uncertainty of one feature</h2>
 <div class="controls">
@@ -844,7 +873,7 @@ function render(reset){
  $("taxonSummary").hidden=!$("sources").textContent;
  $("mergedHeadline").textContent=pick("merged_headlines")[0]?.headline||"";
  $("taxonTitle").hidden=$("clusterSummary").hidden=!$("mergedHeadline").textContent;
- if(report.settings.workflows){$("taxonSummary").hidden=true;if(reset){results(d,pick);presenceView(d);uncertaintyView(d);}$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
+ if(report.settings.workflows){$("taxonSummary").hidden=true;if(reset){results(d,pick);presenceView(d);taxonomyView(d);uncertaintyView(d);}$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
  const grid=pick("grid")[0],summary=pick("joint_summary");
  if(reset)$("metric").replaceChildren(...summary.map(r=>new Option(outcomes[r.outcome],r.outcome)));
  const m=$("metric").value, rows=pick("shares_"+m), meta=summary.find(r=>r.outcome===m);

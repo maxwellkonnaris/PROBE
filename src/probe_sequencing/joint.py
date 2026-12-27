@@ -1517,7 +1517,7 @@ def descriptive_data(root, detail, sections):
                     )
 
 
-def report(root, summary, opts, sections, labels=None, uncertainty_views=None):
+def report(root, summary, opts, sections, labels=None, uncertainty_views=None, taxonomy_views=None):
     from . import report_limits, reports
 
     summary["pipelines"] = sum(r["role"] == "choice" for r in sections["design"])
@@ -1613,6 +1613,7 @@ def report(root, summary, opts, sections, labels=None, uncertainty_views=None):
 
         detail["presence"] = presence.report_data(root, sections["design"])
         detail["uncertainty"] = uncertainty_views or {}
+        detail["taxonomy"] = taxonomy_views or {}
         detail["sample_depths"] = defaultdict(dict)
         for row in sections.get("sample_depth", []):
             detail["sample_depths"][row["dataset"]][row["sample"]] = [

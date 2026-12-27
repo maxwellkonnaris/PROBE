@@ -33,7 +33,7 @@ def studio(destination, data=None, plot=None):
     if kind == "joint":
         scripts = ["matrix.js", "effects.js", "presence.js"]
         if data.get("settings", {}).get("workflows"):
-            scripts.append("uncertainty.js")
+            scripts.extend(["uncertainty.js", "taxonomy.js"])
         template = template.replace(
             "/*EFFECTS*/",
             "\n".join(

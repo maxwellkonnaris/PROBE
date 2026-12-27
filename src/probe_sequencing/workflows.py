@@ -1009,17 +1009,34 @@ writeLines(ifelse(is.na(a[,"Genus"]), "Unassigned", a[,"Genus"]), "result")"""
 
 
 def genus_comparison(
-    folder, root, opts, design, blocks, sections, traces, errors, verified_genus=None
+    folder,
+    root,
+    opts,
+    design,
+    blocks,
+    sections,
+    traces,
+    errors,
+    verified_genus=None,
+    standard_map=None,
 ):
     from . import sensitivity, stability
 
     native = root / "native_counts.tsv"
-    result = (
-        genus_tables(folder, native, opts, verified_genus) if native.exists() else None
-    )
-    if result is None:
-        return {}, []
-    matrices, taxonomy = result
+    if standard_map:
+        from .taxonomy import standard_counts
+
+        matrices = standard_counts(native, design, standard_map)
+        taxonomy = {}
+    else:
+        result = (
+            genus_tables(folder, native, opts, verified_genus)
+            if native.exists()
+            else None
+        )
+        if result is None:
+            return {}, []
+        matrices, taxonomy = result
     excluded = {
         (r["dataset"], r["sample"])
         for r in sections.get("comparison_exclusions", [])

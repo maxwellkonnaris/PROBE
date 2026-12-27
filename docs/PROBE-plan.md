@@ -406,6 +406,120 @@ single-core fits per setting on the same 300 synthetic features and
 draws and 5.235 and 5.253 seconds at 1,000 draws. These timings are
 specific to this machine and example.
 
+### Taxonomy and genus
+
+Put local DADA2 training files in `reads/taxonomy/` beside the study inputs.
+For an imported workflow design use `taxonomy/` beside `design.tsv` and
+`counts.tsv`. PROBE reads every eligible `.fa` and `.fa.gz` there, without
+network access. Keep the release in the filename. The filename, including
+extensions, is the database identifier. Run the usual workflow comparison,
+for example `probe sensitivity --workflows --inputs reads --amplicon-length 260 -o out`
+for a 260-base amplicon. No taxonomy flag is required.
+
+#### Reference files
+
+The [DADA2 training reference index](https://benjjneb.github.io/dada2/training.html)
+links the three maintained genus training sets. Use the genus file from
+each record.
+
+| Database | Release record | Exact file |
+|---|---|---|
+| SILVA | [138.2](https://zenodo.org/records/14169026) | [silva_nr99_v138.2_toGenus_trainset.fa.gz](https://zenodo.org/records/14169026/files/silva_nr99_v138.2_toGenus_trainset.fa.gz) |
+| Greengenes2 | [2024.09](https://zenodo.org/records/14169078) | [gg2_2024_09_toGenus_trainset.fa.gz](https://zenodo.org/records/14169078/files/gg2_2024_09_toGenus_trainset.fa.gz) |
+| RDP | [Trainset 19](https://zenodo.org/records/14168771) | [rdp_19_toGenus_trainset.fa.gz](https://zenodo.org/records/14168771/files/rdp_19_toGenus_trainset.fa.gz) |
+| GTDB | [R11-RS232, 15 April 2026](https://gtdb.ecogenomic.org/) · [representative files](https://data.gtdb.ecogenomic.org/releases/release232/232.0/genomic_files_reps/) | [bac120_ssu_reps_r232.fna.gz](https://data.gtdb.ecogenomic.org/releases/release232/232.0/genomic_files_reps/bac120_ssu_reps_r232.fna.gz) and [ar53_ssu_reps_r232.fna.gz](https://data.gtdb.ecogenomic.org/releases/release232/232.0/genomic_files_reps/ar53_ssu_reps_r232.fna.gz) |
+
+GTDB publishes those two source files in its native format. A ready-made
+DADA2 genus training file for R232 could not be verified. Supply one
+locally formatted training FASTA covering both domains, for example
+`gtdb_r232_toGenus_trainset.fa.gz`. This name is a local convention.
+Renaming a native file does not convert it. Headers must contain
+semicolon-separated ranks in order from domain through phylum, class,
+order, family and genus. No species comparisons are made.
+
+`taxonomy_databases.tsv` records the release inferred from each filename,
+SHA-256 of the file as supplied, seed, inclusion and the fixed sequence
+filter reference. Recognized older releases require `--include-candidates`.
+Unknown filenames are local references whose release cannot be verified.
+Preserve the original filenames for release detection. The lock includes
+all supplied inputs. Replay reuses verified assignments.
+
+#### Native assignments and database agreement
+
+Sequence filtering still uses the existing root-level `taxonomy.tsv`
+or `genus.fa[.gz]`. Adding files under `taxonomy/` never enables that
+filter. `taxonomy_removals.tsv` counts the final features and reads each
+database would remove under the organelle and extended rules for each
+run and cutoff. This comparison cannot recover reads already removed
+upstream. Reference coverage differs, including SILVA's limited coverage
+of eukaryotes in the maintained training set.
+
+The unit of classification is a unique full native sequence with positive
+final counts in retained samples of a finished main pipeline. The union
+is classified once per database with single-threaded
+`dada2::assignTaxonomy`, seed from `--seed` (default 42), minimum bootstrap
+zero and bootstrap output enabled. Shared-window IDs, halves, matched-only
+runs, controls and stress runs do not enlarge the union.
+`taxonomy_assignments.tsv` gives raw and thresholded lineages, all six
+bootstrap scores, genus and genus score. Both 50 and 80 use the same scores.
+The standard is 50 for a median unique native length of at most 250 bases
+and 80 above that. With one eligible file the standard also supplies the
+existing genus selector unless a separate root-level genus map or FASTA
+already supplies it. No eligible file gives a skip notice.
+
+Within each dataset, rank and cutoff, compare sets of native sequence IDs.
+`taxonomy_pairs.tsv` gives counts and shares of reads for identical sets
+with the same name, identical sets with different names, split or combined
+sets, classification on one side only and no classification on either side.
+Classified sequences with unequal sets count as split or combined. A
+sequence unclassified on one side counts only in the one-sided category.
+Renamed sets share a label showing both names in subsequent comparisons.
+A shared spelling alone does not establish equivalence. For explicit
+aliases supply `taxonomy/synonyms.tsv` with columns `database`, `name`,
+`canonical` and optionally `rank` (default `genus`). Use the full database
+filename. Aliases affect aggregation, leaving the raw pair audit intact.
+
+#### Genus counts, variation and findings
+
+`taxonomy_counts.tsv` gives positive counts per pipeline, sample, database
+and cutoff. Depth includes unclassified reads and excludes lost reads.
+`taxonomy_summary.tsv` gives coverage and the number of assigned taxa.
+`taxonomy_changes.tsv` gives the percentage of reads whose reconciled
+assignment changes for each pair within the same pipeline. Average
+proportions equally over samples, then over pipelines within each workflow,
+then over workflows. These are descriptive differences. Truth is unknown.
+
+`genus_presence.tsv` gives coverage across databases at each cutoff and
+the original names. `genus_variability.tsv` reports population variance of
+relative abundance separately for each sample and genus. Weight workflows
+equally, finished pipelines equally within workflow, databases equally and
+both cutoffs equally. Split the variance of pipeline means into workflows
+and within-workflow settings. Split the variance of taxonomy means into
+database means and cutoff variation within database, including the
+database-by-cutoff interaction. The remaining component is the variance
+after subtracting both marginal means and adding the grand mean. It
+measures pipeline-by-taxonomy interaction. These five components sum to
+the total. Bars divide the average component variances by the average
+total variance over samples. Zero variance has no percentage breakdown.
+Family and phylum have parallel presence and variability files.
+
+For a two-group study `genus_findings.tsv` records ALDEx3 at gamma 0.5
+for every finished main pipeline, database and cutoff. Prefer explicit
+`--case` and `--control`. Without these, use the group named case when
+present, otherwise the second alphabetically minus the first. The report
+prints the contrast. Repeated samples require matching pair IDs. The time
+printed before fitting is a rough serial estimate based on the 300-feature
+timings below. Actual time depends on table size and hardware. Agreement
+requires BH q below 0.05 and the same sign in every required fit. Report
+agreement across databases for each pipeline and cutoff, across pipelines
+and databases at each cutoff, and across both cutoffs together. A missing
+genus cannot establish agreement. Unavailable tests are recorded separately.
+Without groups, no genus significance tests run.
+
+The offline taxonomy section has a 20 MB JSON budget. Sequence lists move
+to the assignments file first, followed by the least abundant display rows
+if necessary. The complete TSVs and full-data summaries remain unchanged.
+
 ### Uncertainty of one feature
 
 Workflow reports open on 97% clusters when available. Switch to exact

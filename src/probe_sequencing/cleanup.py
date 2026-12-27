@@ -60,7 +60,7 @@ def preflight(folder, selected, levels, opts, libs):
     packages = {}
     if "DADA2" in selected:
         packages["dada2"] = "DADA2"
-    if any((folder / n).is_file() for n in ("genus.fa", "genus.fa.gz")):
+    if opts.get("taxonomy_refs") or any((folder / n).is_file() for n in ("genus.fa", "genus.fa.gz")):
         packages["dada2"] = shared
     if active["lulu", "defaults"]:
         packages["lulu"] = "Optional LULU comparisons"

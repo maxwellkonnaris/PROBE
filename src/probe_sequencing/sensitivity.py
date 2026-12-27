@@ -726,6 +726,7 @@ def sensitivity(
     only=None,
     dataset_name=None,
     block_name=None,
+    verified_taxonomy=None,
 ):
     if max_pipelines is None:
         max_pipelines = 4096 if workflows or only else 360
@@ -859,9 +860,12 @@ def sensitivity(
         raise ValueError(
             "Select additional tools only with --workflows and FASTQ inputs"
         )
+    tax_refs = False
     if workflows:
+        from . import taxonomy
         from . import workflows as wf
 
+        tax_refs = any(active for *_, active in taxonomy.references(folder, include_candidates))
         if (
             not precomputed
             and not demo
@@ -896,7 +900,7 @@ def sensitivity(
         if (
             any(
                 (
-                    include_candidates,
+                    include_candidates and not tax_refs,
                     deblur_forward,
                     index_design,
                     length_range,
@@ -993,7 +997,7 @@ def sensitivity(
         if provisional:
             for row in inventory:
                 row["primers_removed"] = "no, provisional plan without Cutadapt"
-        missing = cleanup.preflight(folder, selected, levels, opts, libs)
+        missing = cleanup.preflight(folder, selected, levels, {**opts, "taxonomy_refs": tax_refs}, libs)
         if plan_only:
             if provisional:
                 missing.append(
@@ -1035,7 +1039,7 @@ def sensitivity(
             "dada2": dada2
             or bool(
                 workflows
-                and any((folder / n).exists() for n in ("genus.fa", "genus.fa.gz"))
+                and (tax_refs or any((folder / n).exists() for n in ("genus.fa", "genus.fa.gz")))
             ),
         }
     )
@@ -1057,7 +1061,7 @@ def sensitivity(
             env["resolution_vsearch_sha256"] = reads.fingerprint(
                 shutil.which("vsearch")
             )
-    if case or null_splits:
+    if case or null_splits or (tax_refs and (folder / "groups.tsv").exists()):
         from . import aldex
 
         env["aldex"] = aldex.runtime()
@@ -1467,6 +1471,42 @@ def sensitivity(
         if workflows:
             diagnostics.write_matrices(root, sections)
             diagnostics.write_depths(root, sections)
+        taxonomy_views = {}
+        if workflows:
+            taxonomy_views = taxonomy.analyze(
+                folder, root, design, status, matrices, opts, verified_taxonomy
+            )
+            standard_map = root / "taxonomy_standard.tsv"
+            if standard_map.exists():
+                # Add the single-reference view only after writing the sequence tables.
+                if case:
+                    count = sum(
+                        r["role"] in ("choice", "matched", "half1", "half2")
+                        and not errors.get(r["run"])
+                        for r in design
+                    )
+                    print(
+                        f"Single-reference genus view including controls · up to {count} ALDEx3 fits, "
+                        f"estimated {count * (2 + 3 * da_draws / 1000):.0f} seconds before reuse.",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                single, notes = wf.genus_comparison(
+                    folder,
+                    root,
+                    opts,
+                    design,
+                    blocks,
+                    sections,
+                    {},
+                    errors,
+                    standard_map=standard_map,
+                )
+                for key, rows in single.items():
+                    sections.setdefault(key, []).extend(rows)
+                joint_warnings.extend(notes)
+            if tax_refs and hashes != pipelines.inventory(source):
+                raise ValueError("Taxonomy inputs changed during comparison")
         products = {p.name: reads.fingerprint(p) for p in sorted(root.glob("*.tsv"))}
         if expected and expected["products"] != products:
             raise ValueError("Analytical tables differ from the locked experiment")
@@ -1568,7 +1608,7 @@ def sensitivity(
 
             summary["warnings"] = warnings + joint_warnings
             result = report(
-                root, summary, opts, sections, display_names, uncertainty_views
+                root, summary, opts, sections, display_names, uncertainty_views, taxonomy_views
             )
             if workflows and not keep_stages and (root / "stages").is_dir():
                 shutil.rmtree(root / "stages")
