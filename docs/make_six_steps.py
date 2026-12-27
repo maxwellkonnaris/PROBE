@@ -60,23 +60,23 @@ STEPS = [
     ),
     (
         "See where the uncertainty comes from",
-        "Part comes from the samples and reads, and part from not knowing the true totals.\n"
-        "Here, 27% comes from preprocessing: the workflow and its settings.",
+        "The combined interval is centered on the average pipeline and adds up every source of uncertainty.\n"
+        "Here, 27% of that uncertainty comes from preprocessing: the workflow and its settings.",
     ),
     (
         "Add more samples",
         "The sampling parts shrink, so preprocessing makes up more of what is left: 44% instead of 27%.\n"
-        "With 10 times the samples the range still reaches zero, so more samples alone do not settle this finding.",
+        "The combined interval now clears zero, but the full range does not: Deblur still shows no clear difference.",
     ),
 ]
 SOURCES = ["Samples", "Read counts", "Unknown true totals (scale)", "Workflow", "Settings"]
 SOURCE_COLORS = ["#4aa3df", "#a5d8f3", "#b9a2ee", "#f28c4e", "#ffc3a0"]
 KEY_WIDTHS = [128, 196, 300, 128, 0]
 
-WIDTH, HEIGHT = 1200, 800
+WIDTH, HEIGHT = 1200, 836
 NAVY, MINT, YELLOW, WHITE = "#102e42", "#73ebd2", "#fcce7a", "#ffffff"
 SOFT, BODY, FAINT = "#b9d0dc", "#dbe9f1", "#3a5d74"
-RANGE_Y, BAR_Y, BAR_WIDTH = 556, 684, 1104
+RANGE_Y, COMBINED_Y, BAR_Y, BAR_WIDTH = 552, 588, 720, 1104
 
 
 def pick_font():
@@ -92,7 +92,7 @@ FONT, POINTS = pick_font()
 
 
 def calculate(multiplier=1):
-    """Intervals, joined range and variance by source for a sample multiplier."""
+    """Pipeline intervals, full range, combined interval and share of variance by source."""
     intervals, groups = [], {}
     for workflow, _, effect, samples, counts in PIPELINES:
         half = 1.96 * math.sqrt((samples + counts) / multiplier + GAMMA**2)
@@ -112,16 +112,19 @@ def calculate(multiplier=1):
     )
     low = min(i[1] for i in intervals)
     high = max(i[2] for i in intervals)
-    return intervals, low, high, variance / variance.sum()
+    half = 1.96 * math.sqrt(variance.sum())
+    return intervals, (low, high), (center, center - half, center + half), variance / variance.sum()
 
 
 def check():
     """Stop if the typed step text no longer matches the numbers."""
-    now, low, _, share = calculate()
-    _, later_low, _, later_share = calculate(MOST)
+    now, full, combined, share = calculate()
+    later, later_full, later_combined, later_share = calculate(MOST)
     assert len(PIPELINES) == 9 and sum(i[1] > 0 for i in now) == 7, "Update the text of step 2."
     assert now[0][1] > 0, "Update the text of step 1."
-    assert low < 0 and later_low < 0, "Update the text of steps 4 and 6."
+    assert full[0] < 0, "Update the text of step 4."
+    assert later_full[0] < 0 < later_combined[1], "Update the text of step 6."
+    assert [PIPELINES[i][0] for i, x in enumerate(later) if x[1] < 0] == ["Deblur"], "Update the text of step 6."
     assert round(100 * share[3:].sum()) == 27, "Update the text of steps 5 and 6."
     assert round(100 * later_share[3:].sum()) == 44, "Update the text of step 6."
 
@@ -152,7 +155,7 @@ def draw(s):
             ha=ha, va=va, fontweight=weight, family=FONT, **more,
         )  # fmt: skip
 
-    intervals, low, high, share = calculate(s["samples"])
+    intervals, (low, high), combined, share = calculate(s["samples"])
     dim = s["dim"]
 
     # Heading
@@ -167,13 +170,13 @@ def draw(s):
         ax.add_patch(Circle((992 + i * 31, 92), 8 if i == s["step"] else 6, color=color, lw=0, alpha=1 - s["slider"]))
 
     # Axis
-    ax.plot([x_at(0)] * 2, [222, RANGE_Y + 16], color=SOFT, lw=1.4, ls=(0, (4, 4)), alpha=0.8, zorder=1)
+    ax.plot([x_at(0)] * 2, [222, COMBINED_Y + 16], color=SOFT, lw=1.4, ls=(0, (4, 4)), alpha=0.8, zorder=1)
     text(x_at(0), 209, "No difference", 18, SOFT, ha="center")
     for value in range(-1, 5):
-        text(x_at(value), RANGE_Y + 34, str(value).replace("-", "\u2212"), 18, SOFT, ha="center")
-    text(x_at(-1) + 30, RANGE_Y + 61, "\u2190 Less in treated", 18, SOFT, ha="center")
-    text(x_at(1.5), RANGE_Y + 61, "Log2 fold change", 18, SOFT, ha="center")
-    text(x_at(4) - 30, RANGE_Y + 61, "More in treated \u2192", 18, SOFT, ha="center")
+        text(x_at(value), COMBINED_Y + 34, str(value).replace("-", "\u2212"), 18, SOFT, ha="center")
+    text(x_at(-1) + 30, COMBINED_Y + 61, "\u2190 Less in treated", 18, SOFT, ha="center")
+    text(x_at(1.5), COMBINED_Y + 61, "Log2 fold change", 18, SOFT, ha="center")
+    text(x_at(4) - 30, COMBINED_Y + 61, "More in treated \u2192", 18, SOFT, ha="center")
 
     # One row per pipeline
     for i, (workflow, setting, *_) in enumerate(PIPELINES):
@@ -202,7 +205,7 @@ def draw(s):
         ax.add_patch(box)
         text(x, RANGE_Y - 3.5, "True effect = ?", 19, NAVY, s["truth"], ha="center", weight="semibold", zorder=5)
 
-    # Step 4: the joined range
+    # Step 4: the full range, from the lowest interval end to the highest
     if s["range"] > 0:
         drop, spread = min(1, s["range"] * 2), max(0, s["range"] * 2 - 1)
         lowest = min(range(len(intervals)), key=lambda i: intervals[i][1])
@@ -213,13 +216,25 @@ def draw(s):
             middle, half = (x_at(low) + x_at(high)) / 2, (x_at(high) - x_at(low)) / 2 * spread
             ax.add_patch(Rectangle((middle - half, RANGE_Y - 6), 2 * half, 12, color=WHITE, lw=0, zorder=3))
         verdict = "Difference" if low > 0 or high < 0 else "No clear difference"
-        text(48, RANGE_Y, "All pipelines together", 20, WHITE, min(1, spread * 1.5), weight="bold")
+        text(48, RANGE_Y, "Full range", 20, WHITE, min(1, spread * 1.5), weight="bold")
+        text(168, RANGE_Y, "lowest to highest", 19, SOFT, min(1, spread * 1.5))
         text(1152, RANGE_Y, verdict, 19, WHITE, min(1, spread * 1.5), ha="right", weight="bold")
+
+    # Step 5: the combined interval, whose variance the bar splits by source
+    if s["bar"] > 0:
+        grow, (middle, left, right) = ease(s["bar"] * 2), combined
+        ends = [x_at(middle - (middle - left) * grow), x_at(middle + (right - middle) * grow)]
+        ax.plot(ends, [COMBINED_Y] * 2, color=WHITE, lw=3.4, alpha=grow, solid_capstyle="butt", zorder=3)
+        ax.add_patch(Circle((x_at(middle), COMBINED_Y), 8, color=WHITE, alpha=grow, lw=0, zorder=4))
+        verdict = "Difference" if left > 0 or right < 0 else "No clear difference"
+        text(48, COMBINED_Y, "Combined", 20, WHITE, grow, weight="bold")
+        text(168, COMBINED_Y, "average pipeline", 19, SOFT, grow)
+        text(1152, COMBINED_Y, verdict, 19, WHITE, grow, ha="right", weight="bold")
 
     # Steps 5 and 6: uncertainty by source. The bar always fills the full width.
     if s["bar"] > 0:
         shown = min(1, s["bar"] * 2)
-        text(48, 664, "Uncertainty by source, % of the total", 19, WHITE, shown, weight="semibold")
+        text(48, BAR_Y - 20, "Combined uncertainty by source", 19, WHITE, shown, weight="semibold")
         widths, x, key_x = BAR_WIDTH * share, 48, 48
         for j, width in enumerate(widths):
             visible = max(0, min(width, 48 + BAR_WIDTH * s["bar"] - x))
@@ -229,13 +244,13 @@ def draw(s):
                 text(x + (width - 2) / 2, BAR_Y + 18.5, f"{100 * share[j]:.0f}%", 19, NAVY, ha="center", weight="semibold")
             x += width
             small = f" {100 * share[j]:.0f}%" if width <= 50 else ""
-            ax.add_patch(Rectangle((key_x, 743), 14, 14, color=SOURCE_COLORS[j], alpha=shown, lw=0))
-            text(key_x + 22, 750.5, SOURCES[j] + small, 19, BODY, shown)
+            ax.add_patch(Rectangle((key_x, BAR_Y + 59), 14, 14, color=SOURCE_COLORS[j], alpha=shown, lw=0))
+            text(key_x + 22, BAR_Y + 66.5, SOURCES[j] + small, 19, BODY, shown)
             key_x += KEY_WIDTHS[j]
         done, start = ease((s["bar"] - 0.9) / 0.1), 48 + widths[:3].sum()
         ax.plot([start, x - 2], [BAR_Y - 5] * 2, color=WHITE, lw=2.2, alpha=done)
         label = f"Preprocessing {100 * share[3:].sum():.0f}%"
-        text((start + x) / 2, 664, label, 19, WHITE, done, ha="center", weight="semibold")
+        text((start + x) / 2, BAR_Y - 20, label, 19, WHITE, done, ha="center", weight="semibold")
 
     # Step 6: sample slider
     if s["slider"] > 0:
@@ -294,7 +309,7 @@ def timeline():
             "grow": [1] + [ease(u * 2 - 0.8) for u in progress],
         }
 
-    add(4800)
+    add(3000)
     next_step(1)
     move(36, pipelines)
     add(5100, text=1)
