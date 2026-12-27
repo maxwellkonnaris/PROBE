@@ -58,7 +58,9 @@ def studio(destination, data=None, plot=None):
             gzip.compress(payload.encode(), compresslevel=4, mtime=0)
         ).decode()
         loader = ""
-        if len(packed) > INLINE_LIMIT:
+        # Keep bounded workflow previews portable as a single HTML file.
+        inline = 49_000_000 if data.get("settings", {}).get("workflows") else INLINE_LIMIT
+        if len(packed) > inline:
             with tables.output(Path(destination).with_suffix(".data.js")) as stream:
                 stream.write('window.probeData="' + packed + '";')
             loader = (

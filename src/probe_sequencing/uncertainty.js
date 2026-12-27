@@ -10,9 +10,27 @@ function uncertaintyView(dataset){
  const steps=["One pipeline","All pipelines","Error of each pipeline","Full range","Sources of uncertainty","Projection"];
  const colors=["#285c83","#60a5bd","#8562a6","#cc611b","#368270"];
  const sum=xs=>xs.reduce((a,b)=>a+b,0);
- const median=xs=>{xs.sort((a,b)=>a-b);return (xs[Math.floor(xs.length/2)]+xs[Math.floor((xs.length-1)/2)])/2};
+ const workflow=$("uWorkflow"),setting=$("uSetting");
+ const plain=k=>({trunc_q:"quality cutoff",min_fold:"parent abundance ratio",maxhomop:"homopolymer limit",maxambig:"ambiguous base limit",cut:"cut length",identity:"identity"}[k]||settingName(k).toLowerCase());
+ function describe(i){
+   const [run,w,std]=runs[i],{values,changes}=view.labels[i];
+   const diffs=changes.map(k=>plain(k)+" "+values[k]);
+   const label=w+" · "+(std?"standard":diffs.slice(0,2).join(", ")||"settings unavailable")+(diffs.length>2?" +"+(diffs.length-2)+" more":"");
+   const tip=w+" · "+Object.keys(values).map(k=>plain(k)+" "+values[k]).join(", ")+" · "+run;
+   return {label,tip,marked:std};
+ }
+ function levels(w,k){
+   return [...new Set(view.labels.flatMap(({values},i)=>runs[i][1]===w?[values[k]]:[]))];
+ }
+ function varied(w){
+   return Object.keys(view.labels[runs.findIndex(r=>r[1]===w)].values).filter(k=>levels(w,k).length>1);
+ }
+ function settingsMenu(){
+   setting.replaceChildren(new Option("None",""),...varied(workflow.value).map(k=>new Option(plain(k),k)));
+   setting.disabled=setting.options.length===1;
+ }
  const decimal=x=>Number(x.toPrecision(3)).toString();
- let step=0,view,runs,stats,effect,names,parts,order,sort,direction;
+ let step=0,view,panel,runs,stats,effect,names,parts,order,sort,direction;
  const format=x=>x===""?"—":effect?decimal(x):decimal(100*x)+"%";
  const interval=(a,b)=>a===""?"—":format(a)+" to "+format(b);
  function shares(s,m=1){
@@ -33,6 +51,9 @@ function uncertaintyView(dataset){
  }
  function resetView(){
    view=views[resolution.value][dataset];runs=view.runs;
+   const workflows=[...new Set(runs.map(r=>r[1]))].filter(w=>varied(w).length);
+   workflow.replaceChildren(...workflows.map(w=>new Option(w,w)));
+   if(workflows.length)settingsMenu();else setting.replaceChildren();
    mode.options[0].disabled=!view.effects;
    if(!view.effects)mode.value="abundance";
    const prior=sample.value;
@@ -45,18 +66,20 @@ function uncertaintyView(dataset){
    sample.parentElement.hidden=effect;
    names=effect?["Biological samples","Counts","Scale","Workflows","Settings"]:["","Read sampling","","Workflows","Settings"];
    parts=effect?[0,1,2,3,4]:[1,3,4];
-   stats=(effect?view.effects:view.samples[sample.value]).stats;
-   const samples=Object.values(view.samples);
-   const abundance=stats.map((s,i)=>effect?sum(samples.map(x=>x.stats[i][0]))/samples.length:s[0]);
-   order=stats.map((_,i)=>i).sort((i,j)=>abundance[j]-abundance[i]);
-   const initial=order.find(i=>stats[i][9]>0&&stats[i][9]<stats[i][8])??order.find(i=>stats[i][8]>=2)??order.find(i=>stats[i][8])??order[0];
+   panel=effect?view.effects:view.samples[sample.value];
+   stats=panel.stats;
+   order=stats.map((_,i)=>i);
+   const initial=effect?(order.find(i=>stats[i][9]>0&&stats[i][9]<stats[i][8])??order.find(i=>stats[i][8]>=2)??order.find(i=>stats[i][8])??order[0]):0;
    sort=-1; direction=1; step=0; slider.value=1;search.value="";
    filter(initial);
-   const complete=stats.filter(s=>s[8]===runs.length),valid=complete.map(s=>shares(s)).filter(Boolean);
-   const excludes=complete.filter(s=>s[1]>0||s[2]<0).length;
-   $("uSummary").textContent=(effect?"":sampleName(sample.value)+" · ")+excludes+" of "+complete.length+
-     " complete ranges exclude zero"+(complete.length<stats.length?" ("+(stats.length-complete.length)+" incomplete)":"")+". "+
-     (valid.length?"Median shares across "+valid.length+" complete features: "+parts.map(k=>names[k].toLowerCase()+" "+pct(median(valid.map(a=>a[k])))).join(", ")+".":"No complete features with defined shares.");
+   const {complete,total,valid,medians,found,exclude}=panel.summary;
+   const prefix=resolution.value==="merged"?"merged_":"";
+   const count=Object.keys(view.samples).length;
+   $("uShowing").textContent="Showing "+stats.length+" of "+total+" features. All features are in "+prefix+(effect?"effect":"abundance")+"_uncertainty.tsv."+
+     (!effect&&count<view.sampleTotal?" Showing "+count+" of "+view.sampleTotal+" samples.":"");
+   $("uSummary").textContent=(effect?exclude+" of "+complete+" complete ranges exclude zero"+(complete<total?" ("+(total-complete)+" incomplete)":"")+". ":
+     sampleName(sample.value)+" · "+found+" of "+total+" features found by every pipeline in this sample. ")+
+     (valid?"Median shares across "+valid+" complete features: "+parts.map(k=>names[k].toLowerCase()+" "+pct(medians[k])).join(", ")+".":"No complete features with defined shares.");
    $("uLimits").textContent=(effect?report.settings.case+" minus "+report.settings.control+". "+
      (report.settings.da_draws<1000?"Interval endpoints are approximate with "+report.settings.da_draws+" draws. ":""):
      "Read sampling treats reads as independent draws, so it is a minimum. Scale and biological variation are excluded. ")+
@@ -65,8 +88,8 @@ function uncertaintyView(dataset){
  }
  function filter(preferred){
    const query=search.value.trim().toLowerCase();
-   const ids=order.filter(i=>view.features[i].toLowerCase().includes(query));
-   feature.replaceChildren(...ids.map(i=>new Option(view.features[i],i)));
+   const ids=order.filter(i=>panel.features[i].toLowerCase().includes(query));
+   feature.replaceChildren(...ids.map(i=>new Option(panel.features[i],i)));
    if(ids.includes(preferred))feature.value=preferred;
    feature.disabled=!ids.length;
    stage.hidden=!ids.length;
@@ -77,7 +100,7 @@ function uncertaintyView(dataset){
    const headers=["Feature",effect?"Effect":"Abundance","Full range",...parts.map(k=>names[k]+" (%)"),"Pipelines with estimate"];
    const records=order.map(j=>{
      const s=stats[j],a=shares(s);
-     return {j,values:[view.features[j],s[0],s[1],...parts.map(k=>a?a[k]:""),s[8]]};
+     return {j,values:[panel.features[j],s[0],s[1],...parts.map(k=>a?a[k]:""),s[8]]};
    });
    if(sort>=0)records.sort((a,b)=>{
      const x=a.values[sort],y=b.values[sort];
@@ -105,10 +128,16 @@ function uncertaintyView(dataset){
    const pad=(b-a||1)*.06;
    const lo=effect?a-pad:Math.max(0,a-pad),hi=effect?b+pad:Math.min(1,b+pad);
    const pos=x=>100*(x-lo)/(hi-lo);
-   const line=(name,value)=>{
+   const line=(name,value,tip,badge)=>{
      const row=el("div"),track=el("div");
      row.className="uLine";track.className="uTrack";
-     row.append(el("span",name),track,el("span",value));plot.append(row);return track;
+     const title=el("span",name);
+     if(badge)title.append(el("b",badge));
+     if(tip){
+       title.className="uLabel";title.tabIndex=0;title.title=tip;title.setAttribute("aria-label",tip);
+       title.append(el("small",tip));
+     }
+     row.append(title,track,el("span",value));plot.append(row);return track;
    };
    const ticks=line("","");ticks.classList.add("uTicks");
    const rough=(hi-lo)/(plot.clientWidth<520?3:5),unit=10**Math.floor(Math.log10(rough));
@@ -118,12 +147,12 @@ function uncertaintyView(dataset){
    }
    const axis=el("div");axis.className="uLine uAxis";
    axis.append(el("span"),el("strong",effect?"Log2 fold change":"Estimated relative abundance"));plot.prepend(axis);
-   for(const {label,point,marked} of rows){
-     if(!Array.isArray(point)){line(label,point);continue}
+   for(const {label,point,marked,tip,badge,tint} of rows){
+     if(!Array.isArray(point)){line(label,point,tip,badge);continue}
      const [v,l,h]=point;
-     const track=line(label,format(v)+"  ["+format(l)+", "+format(h)+"]");
+     const track=line(label,format(v)+"  ["+format(l)+", "+format(h)+"]",tip,badge);
      const svg=svgNode(track,"svg",{"aria-hidden":"true"});
-     const color=marked?"#bd551d":"#286889";
+     const color=tint||(marked?"#bd551d":"#286889");
      svgNode(svg,"line",{x1:pos(l)+"%",x2:pos(h)+"%",y1:12,y2:12,stroke:color,"stroke-width":2});
      if(marked)svgNode(svg,"rect",{x:pos(v)+"%",y:8,width:8,height:8,transform:"translate(-4,0)",fill:color});
      else svgNode(svg,"circle",{cx:pos(v)+"%",cy:12,r:4,fill:color});
@@ -140,10 +169,22 @@ function uncertaintyView(dataset){
      const factor=a+b+c?Math.sqrt(((a+b)/m+c)/(a+b+c)):effect?1:1/Math.sqrt(m);
      return [v,v+(l-v)*factor,v+(h-v)*factor];
    });
-   const rows=runs.map(([run,w,std],i)=>({label:w+" · "+run+(std?" *":""),point:projected[i],marked:std}))
-     .sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true}));
+   $("uColorControls").hidden=step!==1||!workflow.options.length;
+   const key=step===1?setting.value:"",levelsHere=key?levels(workflow.value,key):[];
+   const rows=runs.map(([,w],i)=>{
+     const row={...describe(i),point:projected[i]};
+     if(key){
+       row.tint="#87929a";
+       if(workflow.value===w){
+         const value=view.labels[i].values[key];
+         row.tint=colors[levelsHere.indexOf(value)%colors.length];
+         row.badge=plain(key)+" "+value;
+       }
+     }
+     return row;
+   }).sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true}));
    const points=projected.filter(Array.isArray);
-   const absent=runs.filter((_,i)=>effect?base[i]==="not detected":base[i][0]===0).map(r=>r[0]);
+   const found=effect?0:base.filter(x=>x[0]>0).length;
    const first=runs.findIndex((r,i)=>r[2]&&Array.isArray(base[i])&&(effect||base[i][0]>0));
    const chosen=first>=0?first:base.findIndex(x=>Array.isArray(x)&&(effect||x[0]>0));
    const selected=chosen>=0?chosen:base.findIndex(Array.isArray);
@@ -162,11 +203,15 @@ function uncertaintyView(dataset){
    let text="";
    if(!n){
      text="No estimate in "+runs.length+" finished pipelines.";
-     caption=rows.map(r=>r.label+" · "+r.point).join(", ");
+     caption="";
+     for(const r of rows){
+       const label=el("span",r.label);label.className="uLabel";label.tabIndex=0;label.title=r.tip;
+       label.append(el("small",r.tip));const line=el("p");line.append(label," · "+r.point);plot.append(line);
+     }
    }else if(step===0){
-     const [run,w,std]=runs[selected],x=projected[selected];
-     text=(first>=0?"":(effect?"No standard estimate available. ":"No standard pipeline detected this feature. "))+w+" · "+run+(std?" (standard)":"")+" · "+magnitude+" "+format(x[0])+", 95% interval "+interval(x[1],x[2])+".";
-     forest([{label:w+" · "+run,point:x,marked:std}],points);
+     const chosenRun=describe(selected),x=projected[selected];
+     text=(first>=0?"":(effect?"No standard estimate available. ":"No standard pipeline detected this feature. "))+chosenRun.label+" · "+magnitude+" "+format(x[0])+", 95% interval "+interval(x[1],x[2])+".";
+     forest([{...chosenRun,point:x}],points);
    }else if(step===4){
      if(!part){text=incomplete+(n<2?"At least two estimates are needed for shares.":"No variation across the measured parts.");caption=""}
      else{
@@ -183,8 +228,8 @@ function uncertaintyView(dataset){
      }
    }else{
      if(step===1){
-       text="Estimates in "+coverage+". "+s[9]+(s[9]===1?" interval excludes zero.":" intervals exclude zero.");
-       caption+=" * Standard settings."+(absent.length?" Not detected: "+absent.join(", ")+".":"");
+       text=effect?"Estimates in "+coverage+". "+s[9]+(s[9]===1?" interval excludes zero.":" intervals exclude zero."):found+" of "+runs.length+" pipelines found this feature in this sample.";
+       caption+=" Squares mark standard settings.";
      }else if(step===2){
        text="Pipeline estimate = true "+(effect?"effect":"relative abundance")+" + error of that pipeline + sampling error. The true value is unknown, so only disagreement between pipelines is measured and an error shared by all pipelines cannot be seen.";
        caption=coverage+" · estimates "+interval(Math.min(...points.map(x=>x[0])),Math.max(...points.map(x=>x[0])))+".";
@@ -200,13 +245,26 @@ function uncertaintyView(dataset){
      if(step>=3)rows.unshift({label:missing?"Available range":"Full range",point:[s[0],low,high]});
      forest(rows,base.filter(Array.isArray));
    }
+   if(step===4&&effect){
+     const {common,percent,workflows}=panel.shift;
+     if(common<10){
+       plot.append(el("p","Shared shift unavailable. "+common+" features have estimates in every finished main pipeline. At least 10 are required."));
+     }else{
+       if(n)plot.append(el("p","Preprocessing variance "+decimal(s[6]+s[7])+". After removing the shift shared by all features: "+decimal(s[10])+"."));
+       const box=el("div");plot.append(box);
+       table(box,["Workflow","Mean shift (log2)"],workflows.map(([w,v])=>[w,decimal(v)]));
+       plot.append(el("p",common+" shared features. "+(percent===""?"The mean preprocessing variance is zero.":"Shift variance is "+decimal(percent)+"% of their mean preprocessing variance.")));
+       plot.append(el("small","Reference interpretation (assumption). This shift comes from the reference ALDEx3 uses, not from this feature. It overlaps with what the scale part is meant to cover."));
+     }
+   }
    $("uText").textContent=text;$("uCaption").textContent=caption;
-   const table=$("uTable");
-   table.querySelector('tr[aria-current="true"]')?.setAttribute("aria-current","false");
-   table.querySelector('tr[data-feature="'+j+'"]')?.setAttribute("aria-current","true");
+   const grid=$("uTable");
+   grid.querySelector('tr[aria-current="true"]')?.setAttribute("aria-current","false");
+   grid.querySelector('tr[data-feature="'+j+'"]')?.setAttribute("aria-current","true");
  }
  $("uNext").onclick=()=>{step=Math.min(5,step+1);draw()};
  $("uBack").onclick=()=>{step=Math.max(0,step-1);draw()};
+ workflow.onchange=()=>{settingsMenu();draw()};setting.onchange=draw;
  slider.oninput=draw;feature.onchange=draw;search.oninput=()=>filter(Number(feature.value));
  resolution.onchange=resetView;mode.onchange=sample.onchange=resetMeasure;
  resetView();

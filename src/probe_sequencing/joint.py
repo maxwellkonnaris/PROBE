@@ -1432,11 +1432,12 @@ def descriptive_view(data, runs, counts, options, traces, extra=()):
 
 def descriptive_data(root, detail, sections):
     """Keep original analytical tables intact, including controls and mocks."""
-    from . import effects
+    from . import effects, report_limits
 
     options = defaultdict(dict)
     for r in sections.get("pipeline_options", []):
         options[r["run"]][r["step"]] = (r["method"], r["setting"])
+    report_limits.pipeline_names(detail["uncertainty"], sections["design"], options)
     mocks = {
         r["sample"]
         for k in ("mock_accuracy", "mock_distances")
@@ -1517,7 +1518,7 @@ def descriptive_data(root, detail, sections):
 
 
 def report(root, summary, opts, sections, labels=None, uncertainty_views=None):
-    from . import reports
+    from . import report_limits, reports
 
     summary["pipelines"] = sum(r["role"] == "choice" for r in sections["design"])
     summary["matched_runs"] = sum(r["role"] == "matched" for r in sections["design"])
@@ -1732,6 +1733,7 @@ def report(root, summary, opts, sections, labels=None, uncertainty_views=None):
                     }
                 )
         descriptive_data(root, detail, sections)
+        report_limits.apply(detail)
         detail["stable"] = [
             r
             for r in sections.get("conclusions", [])

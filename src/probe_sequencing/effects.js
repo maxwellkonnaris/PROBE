@@ -423,13 +423,15 @@ function sampleSection(d,views){
 let studyEvents;
 function results(d,pick){
  studyEvents?.abort();studyEvents=new AbortController();
+ $("previewNotes").textContent=(p.previewNotes||[]).join(" ");
  const info=report.summary.studies?.[d],base=p.sequences[d],merged=p.merged_sequences[d];
  const runs=pick("runs").filter(r=>r.role==="choice"),finished=runs.filter(r=>r.status==="finished");
  const excluded=base?.excluded||[],ids=Object.keys(base?.samples||{});
  const workflows=base?.workflows||info?.workflows||[];
  const plural=finished.length===workflows.length?"workflows":"pipelines";
  document.body.dataset.comparison=plural;
- const samples=ids.length+" "+(ids.length===1?"sample":"samples");
+ const allIds=base?.sampleIds||ids;
+ const samples=allIds.length+" "+(allIds.length===1?"sample":"samples");
  const who=workflows.join(", ");
  const views=[];
  for(const [set,figure,name] of [[base,p.figure?.[d],"Counted separately"],[merged,p.merged_figure?.[d],"Merged at 97%"]]){
@@ -459,15 +461,16 @@ function results(d,pick){
  }
  function stat(k,v){const item=el("div");item.append(el("span",k),el("strong",v));$("studyStats").append(item)}
  const sampled=new Map((p.sampling||[]).map(r=>[r.sample,r.analyzed]));
- const raw=ids.every(s=>sampled.has(s));
- const depths=ids.map(s=>raw?sampled.get(s):p.sample_depths[d][s][0]);
+ const raw=allIds.every(s=>sampled.has(s));
+ const depths=allIds.map(s=>raw?sampled.get(s):p.sample_depths[d][s][0]);
  const lo=depthText(Math.min(...depths)),hi=depthText(Math.max(...depths));
- stat("Samples",ids.length);
+ stat("Samples",allIds.length);
  stat("Sampling depth",lo+(lo===hi?"":"–"+hi)+(raw?(report.settings.amplicon_length?" read pairs":" reads"):" assigned reads"));
  stat("Workflows",workflows.length);
  stat("Finished pipelines",finished.length);
  if(info?.blocked&&!excluded.length)stat("Independent "+(report.settings.block_name||"sampling unit")+"s",info.units);
  const note=[who+".",...(report.summary.mode==="Synthetic"?["Synthetic data."]:[])];
+ if(base.sampleIds)note.push("Sequence detail and matrix show "+ids.length+" of "+allIds.length+" samples. All samples are in cell_variability.tsv"+(merged?" and merged_cell_variability.tsv":"")+".");
  if(!raw)note.push("Depth is the range of sample means across "+plural+".");
  if(finished.length===1)note.push("Only one run finished. Variation between runs cannot be assessed.");
  if(excluded.length)note.push("Excluded mock samples: "+excluded.map(sampleName).join(", ")+".");
@@ -493,15 +496,15 @@ function results(d,pick){
  let previousData;
  function refresh(){
    const selected=selector.value,data=resolution.value==="1"?merged:base;
-   const scope=(selected?sampleName(selected):ids.length===1?sampleName(ids[0]):"All "+samples)+" · "+who+" · "+label()+".";
+   const scope=(selected?sampleName(selected):allIds.length===1?sampleName(allIds[0]):"All "+samples)+" · "+who+" · "+label()+".";
    consistency(data,selected,plural,scope);
    if(data!==previousData){
-     studyPanels(data,plural,(ids.length===1?sampleName(ids[0]):"All "+samples)+" · "+who+" · "+label()+".");
+     studyPanels(data,plural,(allIds.length===1?sampleName(allIds[0]):"All "+samples)+" · "+who+" · "+label()+".");
      previousData=data;
    }
    if($("matrixSort").value==="dependent")$("matrixSort").onchange();
    $("matrix").querySelector("h1").textContent=$("matrixMetric").value==="2"?"Relative abundance by sample":"Counts by sample";
-   $("matrixCaption").textContent="Rows are sequences and columns are samples. Cells show mean "+($("matrixMetric").value==="2"?"estimated relative abundance":"sampled count")+" across "+plural+". Darker blue indicates higher "+$("matrixColor").selectedOptions[0].text+". "+(ids.length===1?sampleName(ids[0]):"All "+samples)+" · "+who+" · "+label()+".";
+   $("matrixCaption").textContent="Rows are sequences and columns are samples. Cells show mean "+($("matrixMetric").value==="2"?"estimated relative abundance":"sampled count")+" across "+plural+". Darker blue indicates higher "+$("matrixColor").selectedOptions[0].text+". "+(base.sampleIds?ids.length+" of "+samples:allIds.length===1?sampleName(allIds[0]):"All "+samples)+" · "+who+" · "+label()+".";
  }
  sampleSection(d,views);
  $("sampleView").selectedIndex=merged?1:0;
@@ -572,7 +575,7 @@ function variation(rows,groups,data,comparison,plural,scope,cut){
    sources.push(["Workflow",r=>100*r.sources[1]]);
    if(data.sizes.some(n=>n>1))addPanel("Between workflows",rows.map(r=>({...r,sd:100*r.sources[1],cv:10000*r.sources[1]/r.mean})),comparison.depth);
  }
- if(comparison.rows&&Object.keys(data.samples).length>1)sources.push(["Sample",r=>100*r.sampleSD]);
+ if(comparison.rows&&(data.sampleIds||Object.keys(data.samples)).length>1)sources.push(["Sample",r=>100*r.sampleSD]);
  const summary=eligible.length?sources.map(([name,sd])=>[name,quantiles(eligible.map(r=>100*sd(r)/r.mean))]):[];
  if(summary.length){
    table($("spreadRows"),["Source","Median SD / mean","Middle 50%","Range"],summary.map(([name,[lo,q1,mid,q3,hi]])=>[name,percent(mid),percent(q1)+" – "+percent(q3),percent(lo)+" – "+percent(hi)]));
@@ -662,10 +665,11 @@ function studyPanels(data,plural,scope){
    }
    $("rankMetric").onchange=heat;heat();
    const details=$("distanceRatios"),target=$("ratioRows");
+   details.hidden=!distances.length;
    let start=0;
    function page(){
      target.replaceChildren();
-     if(!details.open)return;
+     if(!details.open||!distances.length)return;
      const rows=[];
      let offset=0;
      for(let i=0;i<samples.length&&rows.length<50;i++){

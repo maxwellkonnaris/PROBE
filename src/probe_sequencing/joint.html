@@ -272,7 +272,7 @@ body.workflow{background:white;color:#172735}
 #uStep{margin-right:auto}
 #uText{max-width:95ch}
 #uPlot{overflow:auto;max-height:510px;margin-top:16px}
-.uLine{display:grid;grid-template-columns:160px minmax(190px,1fr) 230px;align-items:center;gap:18px;font-size:14px;min-height:31px;border-bottom:1px solid #edf1f3}
+.uLine{display:grid;grid-template-columns:minmax(185px,1fr) minmax(190px,2fr) 216px;align-items:center;gap:18px;font-size:14px;min-height:31px;border-bottom:1px solid #edf1f3}
 .uLine>span:first-child{overflow-wrap:anywhere}
 .uLine>span:last-child{text-align:right}
 .uTrack{position:relative;height:24px;margin:0 14px}
@@ -283,6 +283,12 @@ body.workflow{background:white;color:#172735}
 .uStack{display:flex;height:26px;margin:12px 0}
 .uKey{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px}
 .uKey i{display:inline-block;width:11px;height:11px;margin-right:6px}
+.uLabel{cursor:help;padding:4px 0}
+.uLabel:focus-visible{outline:2px solid #297594}
+.uLabel small{display:none;color:#334b5c;font-size:12px}
+.uLabel:is(:focus,:hover) small{display:block}
+.uLabel b{display:block;font-size:12px}
+#uPlot table{max-width:440px;min-width:0}
 #uProjection{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #uMultiplier{width:min(340px,70vw);accent-color:#296d8c}
 #uTable :is(th,td){text-align:right}
@@ -307,7 +313,7 @@ body.workflow{background:white;color:#172735}
 <section class="intro" id="intro">
 
 <div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label><label id="workflowLabel" style="display:none">Breakdown<select id="workflow"></select></label></div>
-<div id="studyStats" hidden></div><p id="study"></p><p id="designNote" hidden></p>
+<p id="previewNotes" class="caption"></p><div id="studyStats" hidden></div><p id="study"></p><p id="designNote" hidden></p>
 <div id="shareIntro">
 
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
@@ -370,11 +376,15 @@ body.workflow{background:white;color:#172735}
 <label>Search features<input id="uSearch" type="search"></label>
 <label id="uFeatureLabel">Feature<select id="uFeature"></select></label>
 </div>
+<p class="caption" id="uShowing"></p>
 <div id="uStage">
 <div class="figureHead"><h3 id="uStep"></h3><button id="uBack">Back</button><button id="uNext">Next</button></div>
 <p id="uText" aria-live="polite"></p>
 <div id="uProjection" hidden><label for="uMultiplier" id="uScaleLabel"></label>
 <input type="range" id="uMultiplier" min="1" max="20" value="1" step="1"><output for="uMultiplier" id="uFactor"></output></div>
+<div class="controls" id="uColorControls" hidden>
+<label>Workflow<select id="uWorkflow"></select></label>
+<label>Color by setting<select id="uSetting"></select></label></div>
 <div id="uPlot"></div><p id="uCaption" class="caption"></p></div>
 <p class="caption" id="uLimits"></p>
 <p id="uSummary"></p><div class="wrap" id="uTable"></div>

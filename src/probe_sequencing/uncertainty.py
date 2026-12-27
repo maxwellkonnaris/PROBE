@@ -3,7 +3,7 @@
 import math
 from collections import Counter, defaultdict
 from itertools import chain
-from statistics import fmean
+from statistics import fmean, median
 
 from . import presence, spread, study, tables
 
@@ -97,9 +97,88 @@ def write_rows(path, rows):
         tables.write_rows(path, chain([first], rows))
 
 
+def panel(features, stats, values, n, abundance=None):
+    """Summarize the full population before selecting rows for the browser."""
+    complete = [s for s in stats if s[8] == n]
+    shares = []
+    for s in complete:
+        total = sum(s[3:8])
+        if n >= 2 and total:
+            shares.append([100 * v / total for v in s[3:8]])
+    summary = dict(
+        total=len(features),
+        complete=len(complete),
+        valid=len(shares),
+        medians=[median(col) for col in zip(*shares)],
+    )
+    if abundance is None:
+        summary["found"] = sum(len(hits) == 2 * n for hits in values)
+        indices = sorted(range(len(stats)), key=lambda i: -stats[i][0])[:100]
+        key = "counts"
+    else:
+        summary["exclude"] = sum(s[1] > 0 or s[2] < 0 for s in complete)
+        ranked = sorted(range(len(stats)), key=lambda i: -abundance[i])
+        mixed = [i for i in ranked[300:] if 0 < stats[i][9] < stats[i][8]]
+        indices = ranked[:300] + mixed[:200]
+        key = "estimates"
+    return {
+        "summary": summary,
+        "features": [features[i] for i in indices],
+        "stats": [stats[i] for i in indices],
+        key: [values[i] for i in indices],
+    }
+
+
+def shared_shift(workflows, estimates, stats):
+    complete = [i for i, s in enumerate(stats) if s[8] == len(workflows)]
+    info = dict(common=len(complete), percent="", workflows=[])
+    if len(complete) < 10:
+        return None, info
+    shifts = [
+        fmean(estimates[i][j][0] - stats[i][0] for i in complete)
+        for j in range(len(workflows))
+    ]
+    by_workflow = defaultdict(list)
+    for w, v in zip(workflows, shifts):
+        by_workflow[w].append(v)
+    info["workflows"] = [[w, fmean(values)] for w, values in by_workflow.items()]
+    denominator = fmean(stats[i][6] + stats[i][7] for i in complete)
+    if denominator:
+        means = [v for _, v in info["workflows"]]
+        center = fmean(means)
+        variance = fmean(
+            fmean((v - center) ** 2 for v in values) for values in by_workflow.values()
+        )
+        info["percent"] = 100 * variance / denominator
+    return shifts, info
+
+
+def adjusted(workflows, raw, shifts):
+    between = within = total = ""
+    groups = defaultdict(list)
+    if shifts is not None:
+        for w, x, shift in zip(workflows, raw, shifts, strict=True):
+            if isinstance(x, list):
+                groups[w].append(x[0] - shift)
+    if groups:
+        means = [average(values) for values in groups.values()]
+        center = average(means)
+        between = fmean((mu - center) ** 2 for mu in means)
+        within = fmean(
+            fmean((v - mu) ** 2 for v in values)
+            for values, mu in zip(groups.values(), means)
+        )
+        total = between + within
+    return dict(
+        var_preprocessing_after_shift=total,
+        var_workflows_after_shift=between,
+        var_settings_after_shift=within,
+    )
+
+
 def build(root, design, matrices, status, depth_only, prefix=""):
     panels = study.main_runs(design, status)
-    views = {}
+    views, abundance = {}, {}
     names = list(dict.fromkeys(r["workflow"] for r in design if r["role"] == "choice"))
     planned = Counter(
         (r["dataset"], r["workflow"])
@@ -129,7 +208,10 @@ def build(root, design, matrices, status, depth_only, prefix=""):
             ]
             for r in runs
         ]
-        views[d] = dict(runs=labels, features=features, samples={})
+        views[d] = dict(
+            runs=labels, features=features, samples={}, sampleTotal=len(full[0])
+        )
+        abundance[d] = [0.0] * len(features)
 
     def abundances():
         for d, view in views.items():
@@ -143,10 +225,7 @@ def build(root, design, matrices, status, depth_only, prefix=""):
                     for counts in columns
                 ]
                 sparse, stats = [], []
-                view["samples"][sample] = dict(
-                    depths=depths, counts=sparse, stats=stats
-                )
-                for f in view["features"]:
+                for j, f in enumerate(view["features"]):
                     points = []
                     hits = []
                     for i, (counts, depth) in enumerate(zip(columns, depths)):
@@ -156,15 +235,24 @@ def build(root, design, matrices, status, depth_only, prefix=""):
                         p = count / depth
                         points.append((p, *wilson(p, depth), 0, p * (1 - p) / depth, 0))
                     row, compact = combine(workflows, points, True)
+                    abundance[d][j] += compact[0]
                     sparse.append(hits)
                     stats.append(compact)
                     yield dict(dataset=d, sample=sample, feature=f, **row)
 
+                view["samples"][sample] = dict(
+                    depths=depths, **panel(view["features"], stats, sparse, len(runs))
+                )
+
     write_rows(root / (prefix + "abundance_uncertainty.tsv"), abundances())
+
+    shift_rows = []
 
     def effects():
         lookup = defaultdict(dict)
+        settings = {}
         for row in tables.rows(root / (prefix + "effect_estimates.tsv")):
+            settings[row["run"]] = row["settings"]
             key = row["dataset"], row["feature"]
             lookup[key][row["run"]] = (
                 [
@@ -183,8 +271,7 @@ def build(root, design, matrices, status, depth_only, prefix=""):
             )
         for d, view in views.items():
             workflows = [r[1] for r in view["runs"]]
-            estimates, stats = [], []
-            view["effects"] = dict(estimates=estimates, stats=stats)
+            estimates, stats, rows = [], [], []
             for f in view["features"]:
                 raw = [lookup[d, f][r[0]] for r in view["runs"]]
                 points = [x if isinstance(x, list) else None for x in raw]
@@ -197,8 +284,35 @@ def build(root, design, matrices, status, depth_only, prefix=""):
                     coverage[name + "_finished"] = workflows.count(name)
                 estimates.append(raw)
                 stats.append(compact)
-                yield dict(dataset=d, feature=f, **coverage, **row)
+                rows.append(dict(dataset=d, feature=f, **coverage, **row))
+            shifts, info = shared_shift(workflows, estimates, stats)
+            for j, (run, workflow, _) in enumerate(view["runs"]):
+                shift_rows.append(
+                    dict(
+                        dataset=d,
+                        pipeline=run,
+                        workflow=workflow,
+                        settings=settings[run],
+                        features=sum(v[j] != "not detected" for v in estimates),
+                        shift=shifts[j] if shifts is not None else "",
+                        common_features=info["common"],
+                        shift_share_pct=info["percent"],
+                    )
+                )
+            for row, raw, compact in zip(rows, estimates, stats):
+                extra = adjusted(workflows, raw, shifts)
+                compact.append(extra["var_preprocessing_after_shift"])
+                yield {**row, **extra}
+            view["effects"] = dict(
+                shift=info,
+                **panel(
+                    view["features"], stats, estimates, len(workflows), abundance[d]
+                ),
+            )
 
     if (root / (prefix + "effect_estimates.tsv")).is_file():
         write_rows(root / (prefix + "effect_uncertainty.tsv"), effects())
+        write_rows(root / (prefix + "effect_shift.tsv"), iter(shift_rows))
+    for view in views.values():
+        del view["features"]
     return views

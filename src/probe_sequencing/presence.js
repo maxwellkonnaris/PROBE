@@ -52,7 +52,7 @@ function presenceView(dataset) {
        (!group.value||r[1]===group.value) && (present<0||r[3][present]>0) && (absent<0||r[3][absent]===0));
      const value=r=>sort<3?r[sort]:r[3][sort-3];
      shown.sort((a,b)=>sign*(sort<2?value(a).localeCompare(value(b)):value(a)-value(b))||a[0].localeCompare(b[0]));
-     $("presenceCount").textContent=shown.length+" of "+data.features.length+" features";
+     $("presenceCount").textContent="Showing "+shown.length+" of "+(data.total??data.features.length)+" features. All features are in "+(resolution.value==="merged"?"merged_":"")+"feature_presence.tsv.";
      const box=$("presenceRows"),labels=["Feature","Group","Share of reads",...names];
      table(box,labels,shown.map(r=>[r[0],r[1],pct(r[2]),...r[3].map((n,i)=>data.finished[i]?n+"/"+data.finished[i]:"—")]));
      box.querySelectorAll("th").forEach((th,i)=>{

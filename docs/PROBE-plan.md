@@ -410,11 +410,16 @@ specific to this machine and example.
 
 Workflow reports open on 97% clusters when available. Switch to exact
 sequences, select the contrast or a sample, and search by feature ID.
-The initial feature is the most abundant one with estimates on both
-sides of the interval exclusion decision. Otherwise PROBE prefers a
-feature estimated by at least two pipelines. **Back** and **Next** step
+The contrast opens on the most abundant feature whose intervals
+exclude zero in some estimates and include it in others. Otherwise
+PROBE prefers a feature estimated by at least two pipelines. The
+abundance view opens on the selected sample's most abundant feature. **Back** and **Next** step
 through one pipeline, all pipelines, shared error, the full range,
-variance shares and a projection. An asterisk marks standard settings.
+variance shares and a projection. Squares mark standard settings.
+Each pipeline label gives the workflow and up to two changes from its
+standard. Hover or focus the label for all settings and the run code.
+In step 2, select a workflow and **Color by setting**. The values appear
+in text alongside the markers. Other workflows stay gray.
 If no finished main standard detects the feature, the first available
 estimate is labeled accordingly. Extra comparison runs never enter.
 
@@ -458,6 +463,69 @@ estimate is labeled accordingly. Extra comparison runs never enter.
   `sample_multiplier` is (samples + counts) / preprocessing. The analogous
   `depth_multiplier` uses read sampling. Both are blank for zero
   preprocessing. These are projections, not power calculations.
+
+#### Shared shift in log2 effects
+
+For each dataset and resolution, use features with estimates in every
+finished main pipeline. Center each feature on its equal-workflow mean,
+weighting pipelines equally within workflow. The shift of a pipeline is
+the arithmetic mean of its centered effects over these features. With
+fewer than ten shared features, the shift and adjusted variances are
+blank. Step 5 gives the shared count and the reason.
+
+- `effect_shift.tsv` and `merged_effect_shift.tsv` give the pipeline,
+  workflow, settings, feature count in that pipeline's table (including
+  detected features without a test), shift, shared feature count and
+  `shift_share_pct`. The percentage is 100 times the weighted population
+  variance of shifts divided by the mean preprocessing variance of the
+  shared features. It is undefined if that denominator is zero. The
+  workflow table shows the mean shift of its finished main pipelines.
+- Subtract each pipeline's shift from its available effects. Append
+  `var_preprocessing_after_shift`, `var_workflows_after_shift` and
+  `var_settings_after_shift` to both effect uncertainty tables. The
+  first is the sum of the other two. Incomplete features retain their
+  original coverage and use their available pipelines. No estimate
+  leaves these fields blank. The original ALDEx3 estimates, full ranges,
+  variance shares and projections stay unchanged.
+- A change in the feature set used by `clr.sm` can move effects together.
+  Interpreting the entire common shift as a reference change is an
+  assumption. The estimates alone cannot distinguish that explanation
+  from other shared changes. The shift can overlap scale uncertainty
+  and is not an additional variance component.
+
+#### Offline preview limits
+
+Compute summaries before selection. The abundance summary counts
+features with at least one assigned read in every finished pipeline of
+that sample. The denominator includes every feature in that sample's
+uncertainty table. The complete TSV files retain all rows.
+
+For effects, rank by mean estimated relative abundance across samples.
+Keep the first 300 and then up to 200 more with mixed interval exclusion,
+in abundance order. For abundance, keep up to 100 per sample. The exact
+and merged uncertainty previews share 20 MB of uncompressed JSON.
+Reduce features per sample first, then samples, then effect rows only
+if still necessary. The feature and sample counts identify omissions.
+
+The presence preview and each sequence resolution also have a 20 MB
+budget. Presence retains the most abundant features and the full group
+summaries. Sequence previews keep whole sample columns aligned across
+resolutions, preserving the average over all samples. The report flags
+omitted columns, oversized pairwise detail or an unavailable preview.
+No omitted cell is interpreted as a nondetection.
+
+A report-size check used 100 samples, 10,000 features and 96 pipelines
+in six equally sized workflows. Counts were independent Poisson draws
+with mean 0.12 (NumPy seed 777). Simulated effects and intervals exercised
+the grouped view. Generating the inputs and one resolution of uncertainty
+tables took 159 seconds and 702 MiB peak RSS. A separate process assembled
+and rendered the report in 23 seconds at 2,114 MiB peak RSS. It reused the
+same features for the 97% view to simulate no merges and supplied synthetic
+diversity and agreement data. The 18.07 MB standalone HTML retained all
+100 uncertainty samples, 500 effects per resolution and three complete
+sample columns in the sequence matrix. These timings cover the preview
+and table calculations only. They exclude preprocessing, clustering and
+ALDEx3 fitting.
 
 ### Which pipelines find each feature
 

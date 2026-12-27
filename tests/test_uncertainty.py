@@ -199,6 +199,13 @@ def test_uncertainty_controls(tmp_path, monkeypatch):
     monkeypatch.setattr(aldex, "compare", fit)
     report = tmp_path / "report"
     sensitivity.sensitivity(report, inputs, case="a", control="b")
+    for prefix in ("", "merged_"):
+        shifts = list(tables.rows(report / (prefix + "effect_shift.tsv")))
+        assert len(shifts) == 3 and all(r["shift"] == "" for r in shifts)
+        assert all(
+            r["var_preprocessing_after_shift"] == ""
+            for r in tables.rows(report / (prefix + "effect_uncertainty.tsv"))
+        )
     html = (report / "report.html").read_text(encoding="utf8")
     test = tmp_path / "instrument.html"
     test.write_text(
@@ -214,9 +221,17 @@ assertU($("uFeature").selectedOptions[0].text.startsWith("TGCA"),"initial mixed 
 assertU($("uText").textContent.includes("DADA2")&&$("uBack").disabled,"standard");
 nextU();
 assertU($("uPlot").querySelectorAll("svg").length===3,"forest");
+assertU($("uPlot").textContent.includes("OTU · cut length 2"),"setting label");
+assertU($("uWorkflow").value==="OTU"&&!$("uColorControls").hidden,"workflow selector");
+chooseU("uSetting","cut");
+const tagsU=$("uPlot").querySelectorAll(".uLabel b");
+assertU(tagsU.length===2&&tagsU[0].textContent!==tagsU[1].textContent,"visible setting values");
+const focusU=tagsU[0].parentElement;focusU.focus();
+assertU(focusU.matches(":focus")&&getComputedStyle(focusU.querySelector("small")).display!=="none","keyboard detail");
 nextU();assertU($("uText").textContent.includes("unknown"),"unknown truth");
 nextU();assertU($("uText").textContent.includes("at least 95%"),"envelope");
 nextU();assertU($("uPlot").querySelectorAll(".uStack span").length===5,"components");
+assertU($("uPlot").textContent.includes("At least 10"),"minimum shared features");
 nextU();
 const beforeU=$("uPlot").textContent;
 $("uMultiplier").value=20;$("uMultiplier").dispatchEvent(new Event("input"));
@@ -230,6 +245,8 @@ $("uTable").querySelectorAll("th button")[1].click();
 assertU($("uTable").querySelectorAll("tbody tr").length===4,"sort");
 chooseU("uMode","abundance");chooseU("uSample","f");
 assertU($("uPlot").textContent.includes("Estimated relative abundance"),"abundance");
+assertU($("uSummary").textContent.includes("2 of 4 features found by every pipeline in this sample"),"detection summary");
+assertU($("uShowing").textContent.includes("abundance_uncertainty.tsv"),"full file");
 for(let i=0;i<5;i++)nextU();
 assertU($("uScaleLabel").textContent==="Sampling depth","depth");
 document.body.textContent="uncertainty passed";
@@ -250,3 +267,136 @@ document.body.textContent="uncertainty passed";
         timeout=45,
     ).decode()
     assert ">uncertainty passed</body>" in dom, dom[-450:]
+
+
+def test_pipeline_shift_invariance_and_coverage(tmp_path):
+    import json
+
+    plans = [
+        dict(dataset="test", run=f"r{i}", role="choice", workflow=w, status="finished")
+        for i, w in enumerate(["A", "B", "B"])
+    ]
+    features = [f"feature{i}" for i in range(11)]
+    matrices = {r["run"]: {"final": {"x": {f: 1 for f in features}}} for r in plans}
+    matrices["r2"]["final"]["x"].pop("feature10")
+    for prefix, delta in [("", 0), ("merged_", 4)]:
+        tables.write_rows(
+            tmp_path / (prefix + "effect_estimates.tsv"),
+            (
+                dict(
+                    dataset="test",
+                    run=r["run"],
+                    feature=f,
+                    settings=json.dumps({"cut": j}),
+                    effect=v,
+                    lower_95=v - 1,
+                    upper_95=v + 1,
+                    var_samples=1,
+                    var_counts=2,
+                    var_scale=3,
+                    status="not detected" if i == 10 and j == 2 else "estimated",
+                )
+                for i, f in enumerate(features)
+                for j, r in enumerate(plans)
+                for v in [i + (0, 2 + (i % 2), 4 + delta)[j]]
+            ),
+        )
+        view = uncertainty.build(tmp_path, plans, matrices, plans, set(), prefix)[
+            "test"
+        ]
+        shifts = list(tables.rows(tmp_path / (prefix + "effect_shift.tsv")))
+        assert [int(r["features"]) for r in shifts] == [11, 11, 10]
+        assert [float(r["shift"]) for r in shifts] == pytest.approx(
+            [v - (6.5 + delta) / 4 for v in [0, 2.5, 4 + delta]]
+        )
+        info = view["effects"]["shift"]
+        assert info["common"] == 10
+        values = [float(r["shift"]) for r in shifts]
+        variance = sum(x * x * w for x, w in zip(values, [0.5, 0.25, 0.25]))
+        rows = {
+            r["feature"]: r
+            for r in tables.rows(tmp_path / (prefix + "effect_uncertainty.tsv"))
+        }
+        mean = sum(float(rows[f]["var_preprocessing"]) for f in features[:10]) / 10
+        assert info["percent"] == pytest.approx(100 * variance / mean)
+        assert rows["feature10"]["shares_status"] == "incomplete"
+        for f, row in rows.items():
+            assert float(row["var_preprocessing_after_shift"]) == pytest.approx(
+                float(row["var_settings_after_shift"])
+                + float(row["var_workflows_after_shift"])
+            )
+        if not prefix:
+            original = rows
+        else:
+            assert (
+                rows["feature1"]["var_preprocessing"]
+                != original["feature1"]["var_preprocessing"]
+            )
+            for f, row in rows.items():
+                assert float(row["var_preprocessing_after_shift"]) == pytest.approx(
+                    float(original[f]["var_preprocessing_after_shift"])
+                )
+
+
+def test_preview_selection_and_full_summaries():
+    features = [str(i) for i in range(650)]
+    stats = [[i, 1, 2, 0, 1, 0, 1, 0, 2, 1 if i % 2 else 2] for i in range(650)]
+    effects = uncertainty.panel(features, stats, features, 2, list(range(650)))
+    assert effects["summary"]["exclude"] == 650
+    assert effects["features"][:300] == features[::-1][:300]
+    assert effects["features"][300:] == [str(i) for i in range(349, 0, -2)]
+    for row in stats:
+        row[9] = 1
+    assert (
+        len(
+            uncertainty.panel(features, stats, features, 2, list(range(650)))[
+                "features"
+            ]
+        )
+        == 500
+    )
+    sample = uncertainty.panel(features, stats, [[0, 1, 1, 1]] * 649 + [[]], 2)
+    assert sample["summary"]["found"] == 649
+    assert sample["features"] == features[::-1][:100]
+    assert sample["summary"]["valid"] == 650
+
+
+def test_report_size_limits_preserve_whole_columns_and_summaries():
+    from copy import deepcopy
+
+    from probe_sequencing import report_limits
+
+    sample = dict(
+        features=list("abcdef"),
+        counts=[[0, 1]] * 6,
+        stats=[["x" * 120]] * 6,
+        summary={"total": 6},
+    )
+    seq = dict(
+        samples={s: ["x" * 500] for s in "abcd"},
+        average={"rows": ["complete"]},
+        comparisons={s: {} for s in "abcd"},
+    )
+    view = dict(samples={s: deepcopy(sample) for s in "abcd"}, sampleTotal=4)
+    presence = dict(
+        features=[[str(i), "group", i, "x" * 200] for i in range(20)], summary=[20]
+    )
+    data = dict(
+        uncertainty={"exact": {"d": view}},
+        presence={"d": {"exact": presence}},
+        sequences={"d": seq},
+        merged_sequences={"d": deepcopy(seq)},
+    )
+    report_limits.apply(data, 1150)
+    for key in ("uncertainty", "presence", "sequences", "merged_sequences"):
+        assert report_limits.size(data[key]) <= 1150
+    assert seq["average"]["rows"] == ["complete"]
+    assert (
+        0 < len(seq["samples"]) < 4
+        and seq["samples"] == data["merged_sequences"]["d"]["samples"]
+    )
+    assert view["samples"]["a"]["summary"]["total"] == 6
+    assert len(view["samples"]) == 4 and len(view["samples"]["a"]["features"]) == 1
+    assert presence["summary"] == [20] and presence["features"][0][2] == 19
+    report_limits.apply(data, 520)
+    assert len(view["samples"]) < 4 and view["sampleTotal"] == 4
