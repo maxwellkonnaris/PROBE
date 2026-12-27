@@ -90,12 +90,18 @@ def calls(root, paths, features, seed, verified):
                     row["raw_lineage"].split(";"),
                     json.loads(row["bootstraps"]),
                 )
+    sources = (
+        (p.name, saved[p.name] if verified else classify(p, features, seed))
+        for p in paths
+    )
+    return assignments(root, features, sources)
+
+
+def assignments(root, features, sources):
     result = {}
 
     def rows():
-        for path in paths:
-            db = path.name
-            raw = saved[db] if verified else classify(path, features, seed)
+        for db, raw in sources:
             for cut in CUTS:
                 mapping = result[db, cut] = {}
                 for f in features:
@@ -691,7 +697,9 @@ def preview(data):
     return data
 
 
-def analyze(folder, root, design, status, matrices, opts, verified=None):
+def analyze(
+    folder, root, design, status, matrices, opts, verified=None, demo_taxonomy=None
+):
     import csv
     from contextlib import ExitStack
 
@@ -722,7 +730,7 @@ def analyze(folder, root, design, status, matrices, opts, verified=None):
             ),
         )
     paths = [p for p, _, _, active in refs if active]
-    if not paths:
+    if not paths and not demo_taxonomy:
         return {
             r["dataset"]: {
                 "note": "No eligible training files in taxonomy/. Comparison skipped."
@@ -767,7 +775,11 @@ def analyze(folder, root, design, status, matrices, opts, verified=None):
     all_features = unique([r for runs in panels.values() for r in runs])
     if not all_features:
         return {d: {"note": "No native sequences to classify."} for d in panels}
-    mapping = calls(root, paths, all_features, opts["seed"], verified)
+    if demo_taxonomy:
+        releases = dict.fromkeys(demo_taxonomy, "Simulated")
+        mapping = assignments(root, all_features, demo_taxonomy.items())
+    else:
+        mapping = calls(root, paths, all_features, opts["seed"], verified)
     dbs = list(releases)
     synonyms = aliases(folder)
     data = {}

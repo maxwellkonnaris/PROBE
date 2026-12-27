@@ -727,6 +727,7 @@ def sensitivity(
     dataset_name=None,
     block_name=None,
     verified_taxonomy=None,
+    demo_taxonomy=None,
 ):
     if max_pipelines is None:
         max_pipelines = 4096 if workflows or only else 360
@@ -1474,7 +1475,8 @@ def sensitivity(
         taxonomy_views = {}
         if workflows:
             taxonomy_views = taxonomy.analyze(
-                folder, root, design, status, matrices, opts, verified_taxonomy
+                folder, root, design, status, matrices, opts, verified_taxonomy,
+                demo_taxonomy=demo_taxonomy,
             )
             standard_map = root / "taxonomy_standard.tsv"
             if standard_map.exists():

@@ -356,3 +356,26 @@ def test_third_database_prevents_accidental_merge():
     }
     labels, _ = taxonomy.reconcile(raw, ["a", "b", "c"], {}, "genus")
     assert labels == raw
+
+
+def test_offline_tour_uses_simulated_calls(tmp_path, monkeypatch):
+    from probe_sequencing import example, pipelines
+
+    monkeypatch.setattr(
+        taxonomy, "classify", lambda *_: pytest.fail("external classifier")
+    )
+    root = tmp_path / "tour"
+    example.demo(root)
+    for name in ["feature_presence", "abundance_uncertainty", "genus_variability"]:
+        assert list(tables.rows(root / (name + ".tsv")))
+    groups = [
+        int(r["sequences"])
+        for r in tables.rows(root / "taxonomy_pairs.tsv")
+        if r["rank"] == "genus" and r["cutoff"] == "50"
+    ]
+    assert groups == [1, 1, 1, 1, 0]
+    assert "Simulated" in (root / "report.html").read_text(encoding="utf-8")
+    replay = tmp_path / "repeat"
+    pipelines.replay(root, replay)
+    for path in root.glob("*.tsv"):
+        assert path.read_bytes() == (replay / path.name).read_bytes()

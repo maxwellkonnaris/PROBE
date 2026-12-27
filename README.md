@@ -1,6 +1,6 @@
 ![PROBE · Preprocessing Robustness and Outcome Benchmarking Engine](docs/probe.svg)
 
-**Would your finding survive a different preprocessing choice?** PROBE runs the same 16S reads through many reasonable pipelines (workflows such as DADA2 and mothur, each with several settings). It shows what changes, by how much, and why.
+**Would your finding survive a different preprocessing choice?** [PROBE](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.3.0) runs the same 16S reads through many reasonable pipelines (workflows such as DADA2 and mothur, each with several settings). It shows what changes, by how much, and why.
 
 ![Animated example with made-up values. The question is whether one bacterium is more abundant in treated samples than in controls. One DADA2 pipeline finds a difference. Of nine pipelines run on the same reads, seven find a difference and two do not. The full range of their intervals reaches zero, so the finding depends on the pipeline. A combined interval, centered on the average pipeline, adds up every source of uncertainty, and 27% of it is preprocessing. With 10 times the samples, preprocessing is 44% of what is left. The combined interval then clears zero, but the full range does not.](https://raw.githubusercontent.com/maxwellkonnaris/PROBE/4fbfcdd50d02500c0d2b31dba298b06ff41a6591/docs/six-steps.gif)
 
@@ -8,10 +8,10 @@ The **full range** tells you whether a finding holds in every pipeline. The **co
 
 ## Try it
 
-Needs Python 3.10 or later. The example uses simulated data and no other programs.
+Needs Python 3.10 or later. The [example](https://github.com/maxwellkonnaris/PROBE/releases/download/v0.3.0/Example.html) uses simulated data and no other programs.
 
 ~~~sh
-python -m pip install git+https://github.com/maxwellkonnaris/PROBE
+python -m pip install https://github.com/maxwellkonnaris/PROBE/releases/download/v0.3.0/probe_sequencing-0.3.0-py3-none-any.whl
 probe demo -o tour
 ~~~
 

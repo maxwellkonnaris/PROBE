@@ -1,5 +1,12 @@
 # Changes
 
+## 0.3.0
+
+* Match identical genus names across databases even when sequence coverage differs. Recognize renames on shared classified sequences and preserve within-database splits. Only changed assignments and one-sided calls contribute to read disagreement.
+* Compare genus, family and phylum assignments in a separate view across databases and bootstrap cutoffs. Sequence-level results remain separate.
+* Track which pipelines report each feature and inspect uncertainty for one feature across workflows and settings.
+* Explore all three sections in the offline tour with six synthetic samples, eight pipelines and two simulated databases. No external classifier or reference download is required for the tour.
+
 ## 0.2.1 · 2026-12-25
 
 * Open with a searchable sequence-by-sample matrix. Compare means and spread across pipelines, inspect a cell or download the view as SVG. Export the complete mean and SD matrices for counts and estimated relative abundance at both available resolutions.

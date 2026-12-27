@@ -9,6 +9,28 @@ from . import tables
 from .sensitivity import sensitivity
 
 
+def simulated_taxonomy():
+    """Illustrate a split, a rename and incomplete coverage without a classifier."""
+    result = {}
+    for db, genera in [
+        ("Example A", ["Alpha", "Alpha", "Beta", "Gamma"]),
+        ("Example B", ["Alpha", "Delta", "Epsilon", "Gamma"]),
+    ]:
+        result[db] = {}
+        for feature, genus in zip(
+            ("Oak", "Pine", "Maple", "Birch"), genera, strict=True
+        ):
+            family = "F1" if feature in ("Oak", "Pine") else "F2"
+            score = 95
+            if db == "Example B":
+                score = {"Pine": 70, "Birch": 35}.get(feature, 95)
+            result[db][feature] = (
+                ["Domain 1", "Phylum 1", "Class 1", "Order 1", family, genus],
+                [100] * 5 + [score],
+            )
+    return result
+
+
 def demo(output, expected=None):
     design, counts = [], []
     for workflow, setting in (("A", "filter"), ("B", "threshold")):
@@ -54,4 +76,6 @@ def demo(output, expected=None):
         (folder / "PROBE-demo-v1.txt").write_bytes(b"Synthetic workflow example v1")
         tables.write_rows(folder / "design.tsv", design)
         tables.write_rows(folder / "counts.tsv", counts)
-        return sensitivity(output, folder, expected=expected)
+        return sensitivity(
+            output, folder, expected=expected, demo_taxonomy=simulated_taxonomy()
+        )
