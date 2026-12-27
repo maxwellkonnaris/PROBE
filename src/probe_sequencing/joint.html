@@ -378,7 +378,7 @@ body.workflow{background:white;color:#172735}
 </section>
 <section id="dependent" hidden><h2 id="dependentTitle"></h2>
 <h3>Table 2. Estimated relative abundance by workflow</h3>
-<div class="wrap" id="dependentTable"></div><button hidden id="showDependent" aria-controls="dependentTable"></button><p class="caption" id="dependentNote"></p></section>
+<div class="wrap" id="dependentTable"></div><button hidden id="showDependent" aria-controls="dependentTable"></button><p class="caption" id="dependentNote"></p><p class="caption" id="genusSource" hidden></p></section>
 <section id="taxonomy" hidden>
 <h2>Taxonomy and genus</h2>
 <p id="taxNotice" class="caption"></p>
@@ -516,10 +516,15 @@ const nice=x=>String(x).replaceAll("_"," ").replace(/^./,s=>s.toUpperCase());
 const decimal=x=>x===""||x==null?"—":typeof x==="number"?x.toLocaleString("en-US",{maximumSignificantDigits:4}):String(x);
 const pct=x=>x===""?"—":x.toFixed(1)+"%";
 const outcomes={counts:"Feature counts",composition:"Relative abundance",depth:"Assigned reads",richness:"Detected features",zeros:"Number of zeros",detection:"Feature detection",effects:"ALDEx3 log₂ effects",findings:"ALDEx3 findings"};
+function sequenceLabel(text){
+ const labels=p.taxonomy?.[$("dataset").value]?.labels;
+ if(!labels||typeof text!=="string")return text;
+ return text.replace(/\bSR-[a-f0-9]{12}\b/g,code=>code+" · "+(labels.names[code]||"Unclassified"));
+}
 function table(node,columns,rows){
  const t=el("table"),h=t.createTHead().insertRow();for(const c of columns)h.append(el("th",c));
  const body=t.createTBody();
- for(const row of rows){const r=body.insertRow();for(const v of row){const cell=r.insertCell();if(v instanceof Node)cell.append(v);else cell.textContent=decimal(v)}}
+ for(const row of rows){const r=body.insertRow();for(const v of row){const cell=r.insertCell();if(v instanceof Node)cell.append(v);else cell.textContent=sequenceLabel(decimal(v))}}
  node.replaceChildren(t)
 }
 $("head").textContent="PROBE   /   "+report.version;
@@ -569,7 +574,7 @@ function taxonPage(d,pick){
    const route=new URLSearchParams({dataset:d,taxon:f});
    const link=el("a","Link to this feature");link.href="#"+route;
    const box=$("profile");
-   box.append(el("h3",f),link,el("p","Detected in "+found+" of "+total+" pipelines. Counts ranged from "+decimal(lo)+" to "+decimal(hi)+"."+(report.settings.case?" Significant in "+hits+" of "+total+" finished runs.":"")));
+   box.append(el("h3",sequenceLabel(f)),link,el("p","Detected in "+found+" of "+total+" pipelines. Counts ranged from "+decimal(lo)+" to "+decimal(hi)+"."+(report.settings.case?" Significant in "+hits+" of "+total+" finished runs.":"")));
    if(example[0]?.feature===f){
      box.append(el("h3","Mean relative abundance by workflow"),el("p","This is the most abundant feature whose estimated relative abundance depends at least as much on pipeline choice as on the sample."));
      const wrap=el("div");box.append(wrap);
@@ -589,7 +594,7 @@ function taxonPage(d,pick){
    const rep=pick("cluster_map").find(r=>r.feature===f)?.representative;
    if(rep){
      const cluster=new Map(pick("cluster_profiles").filter(r=>r.feature===rep).map(r=>[r.run,r]));
-     show("Exact sequence and 97% cluster · "+rep,
+     show("Exact sequence and 97% cluster · "+sequenceLabel(rep),
        ["Pipeline","Exact reads","Cluster reads",...(report.settings.case?["Exact finding","Cluster finding"]:[])],
        runs.map(([id,n,state])=>[id,n,cluster.get(id)?.reads??"Unavailable",...(report.settings.case?[state,cluster.get(id)?.state??"Unavailable"]:[])]));
    }
@@ -648,8 +653,8 @@ function taxonPage(d,pick){
  }
  function filter(){
     const query=search.value.toLowerCase(),prev=list.value;
-    list.replaceChildren(new Option("Choose a feature…",""),...sorted.filter(([f])=>f.toLowerCase().includes(query)).map(([f])=>new Option(f,f)));
-    if(prev && entries.has(prev)&&prev.toLowerCase().includes(query))list.value=prev;
+    list.replaceChildren(new Option("Choose a feature…",""),...sorted.filter(([f])=>sequenceLabel(f).toLowerCase().includes(query)).map(([f])=>new Option(sequenceLabel(f),f)));
+    if(prev && entries.has(prev)&&sequenceLabel(prev).toLowerCase().includes(query))list.value=prev;
     else if(query && list.options.length>1)list.selectedIndex=1;
     display();
  }
@@ -861,6 +866,9 @@ function workflowView(d,pick,reset){
 }
 function render(reset){
  const d=$("dataset").value, pick=k=>(p[k]||[]).filter(r=>r.dataset===d);
+ const labels=p.taxonomy?.[d]?.labels;
+ $("genusSource").hidden=!labels;
+ $("genusSource").textContent=labels?"Genus labels from "+labels.source+(labels.cutoff?" at bootstrap cutoff "+labels.cutoff:"")+".":"";
  const randomRows=(report.summary.null_results||[]).filter(r=>r.dataset===d);
  $("randomCheck").hidden=!randomRows.length;
  if(randomRows.length){

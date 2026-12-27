@@ -8,10 +8,14 @@ from tempfile import TemporaryDirectory
 from . import spread, study, tables, workflows
 
 
-def cluster(sequences, abundance, threads):
+def cluster(sequences, abundance, threads, peak=None):
     """Freeze centroids on main runs, then assign controls against the same panel."""
-    main = sorted(abundance, key=lambda f: (-abundance[f], sequences[f], f))
-    labels = main + sorted(sequences.keys() - abundance.keys())
+    peak = abundance if peak is None else peak
+    eligible = {f for f in abundance if peak[f] >= 2}
+    if not eligible:
+        return {f: f for f in sequences}
+    main = sorted(eligible, key=lambda f: (-abundance[f], sequences[f], f))
+    labels = main + sorted(sequences.keys() - eligible)
     with TemporaryDirectory() as temp:
         root = Path(temp)
         for name, features in (("main", main), ("all", labels)):
@@ -74,15 +78,26 @@ def cluster(sequences, abundance, threads):
                 fields = line.rstrip().split("\t")
                 if fields[0] == "H":
                     result[labels[int(fields[8])]] = main[int(fields[9])]
-        if abundance.keys() - result.keys():
+        if eligible - result.keys():
             raise ValueError(
                 "A main feature had no 97% centroid. Check the shared sequence window."
             )
-        # A split-only sequence without a match retains its own counts.
+        # A rare or split-only sequence without a match retains its own counts.
         return {f: result.get(f, f) for f in labels}
 
 
-def merged(folder, root, design, matrices, blocks, opts, sections, depth_only, views=None):
+def merged(
+    folder,
+    root,
+    design,
+    matrices,
+    blocks,
+    opts,
+    sections,
+    depth_only,
+    views=None,
+    native=None,
+):
     from . import presence, sensitivity, stability, uncertainty
 
     out = defaultdict(list)
@@ -110,6 +125,7 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only, v
         ]
         totals = {}
         abundance = Counter()
+        peak = Counter()
         for r in rows:
             run = r["run"]
             if run not in finished:
@@ -122,6 +138,7 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only, v
             totals[run] = total
             if r["role"] == "choice":
                 abundance.update(total)
+                peak |= total
         seqs = {
             f: sequences[d].get(f, f).upper()
             for total in totals.values()
@@ -136,11 +153,17 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only, v
                 f"{d} · Install VSEARCH for the 97% merged comparison. Exact results are available."
             )
             continue
-        mapping = cluster(seqs, abundance, opts["threads"])
+        mapping = cluster(seqs, abundance, opts["threads"], peak)
         eligible.extend(rows)
         for f, rep in mapping.items():
             out["merged_map"].append(
-                dict(dataset=d, feature=f, representative=rep, main_reads=abundance[f])
+                dict(
+                    dataset=d,
+                    feature=f,
+                    representative=rep,
+                    main_reads=abundance[f],
+                    max_pipeline_reads=peak[f],
+                )
             )
         for run, total in totals.items():
             cols = {}
@@ -213,10 +236,19 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only, v
     ):
         out["merged_" + key] = extra.get(key, [])
     presence.write(
-        folder, root, eligible, projected, {**sections, **out}, set(), "merged_"
+        folder,
+        root,
+        eligible,
+        projected,
+        {**sections, **out},
+        set(),
+        "merged_",
+        native=native,
     )
     if views is not None:
-        views["merged"] = uncertainty.build(root, eligible, projected, status, set(), "merged_")
+        views["merged"] = uncertainty.build(
+            root, eligible, projected, status, set(), "merged_"
+        )
     out["merged_taxon_sources"] = list(
         study.sources(eligible, status, projected, blocks, set())
     )

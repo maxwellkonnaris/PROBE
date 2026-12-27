@@ -395,3 +395,87 @@ def test_native_mothur_restores_filtered_first_base(tmp_path):
         for s in counts["Lake"]
         if len(s) == 180
     )
+
+
+def test_native_relative_in_presence_and_cause(tmp_path):
+    import random
+
+    source = tmp_path / "reads"
+    source.mkdir()
+    a = "".join(random.Random(123).choices("ACGT", k=500))
+    b = "".join(
+        ("A" if base != "A" else "C") if i % 45 == 5 else base
+        for i, base in enumerate(a)
+    )
+    assert sum(x != y for x, y in zip(a, b)) == 11
+    tables.write_rows(
+        source / "design.tsv",
+        [
+            dict(
+                dataset="lake",
+                run=w,
+                role="choice",
+                workflow=w,
+                reason="fixture",
+                configuration=json.dumps({"identity": [w, "0.97"]}),
+            )
+            for w in ("DADA2", "OTU")
+        ],
+    )
+    tables.write_rows(
+        source / "counts.tsv",
+        [
+            dict(run=w, sample="Lake", feature=f, count=n)
+            for w, f, n in [
+                ("DADA2", a, 500),
+                ("DADA2", b, 490),
+                ("DADA2", b + "ACGT", 10),
+                ("OTU", a, 1000),
+            ]
+        ],
+    )
+    out = tmp_path / "report"
+    sensitivity.sensitivity(out, source)
+    (row,) = tables.rows(out / "feature_matches.tsv")
+    assert row["sequence"] == b and row["closest_sequence"] == a
+    assert float(row["identity_pct"]) == pytest.approx(97.8)
+    assert row["differing_bases"] == "11"
+    cause = f"OTU: probably counted with {row['closest_feature']} (97.8% identical)"
+    assert row["cause"] == cause
+    found = {r["feature"]: r for r in tables.rows(out / "feature_presence.tsv")}
+    assert found[row["feature"]]["cause"] == cause
+    html = (out / "report.html").read_text()
+    data = json.loads(html.split("const report=", 1)[1].split(", p=report.plot", 1)[0])
+    assert (
+        data["plot"]["sequences"]["lake"]["average"]["causes"][row["feature"]] == cause
+    )
+
+
+def test_global_distance_and_candidate_cutoffs():
+    from probe_sequencing import sequence_matches
+
+    distance = sequence_matches.global_distance("ACGT" * 25)
+    assert distance("ACGT" * 25) == 0
+    assert distance("T" + "ACGT" * 25) == 1
+    assert distance("ACGT" * 24) == 4
+    assert distance("CGTA" * 25) == 2
+    a = "A" * 100
+    b = "C" * 2 + a[2:]
+    profiles = {"A": {("r1", a): 50}, "B": {("r2", b): 100}}
+    for w, key, value, expected in [
+        ("mothur", "cutoff", "0.03", "probably counted with A"),
+        ("OTU", "identity", "0.99", "closest reported sequence: A"),
+        ("UNOISE", "identity", "0.97", "closest reported sequence: A"),
+    ]:
+        rows = list(
+            sequence_matches.matches(
+                "D",
+                profiles,
+                {},
+                {w: ["r1"], "DADA2": ["r2"]},
+                {"r1": {key: (w, value)}, "r2": {}},
+                {"A": 0.0009, "B": 0.001},
+                {w: Counter(A=1), "DADA2": Counter(B=1)},
+            )
+        )
+        assert len(rows) == 1 and expected in rows[0]["cause"]

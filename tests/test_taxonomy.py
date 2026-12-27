@@ -90,7 +90,14 @@ def test_native_renames_and_depth(tmp_path, study_folder):
     sensitivity.sensitivity(out, src)
     assert called == ["a.fa", "copy.fa.gz", "rename.fa"]
     for path in baseline.glob("*.tsv"):
-        assert path.read_bytes() == (out / path.name).read_bytes(), path.name
+        actual = (out / path.name).read_bytes()
+        if actual.splitlines()[0].endswith(b"\tgenus"):
+            actual = b"".join(line.rsplit(b"\t", 1)[0] + b"\n" for line in actual.splitlines())
+        assert path.read_bytes() == actual, path.name
+    for name in ("feature_presence", "feature_presence_by_sample", "counts", "cell_variability"):
+        rows = list(tables.rows(out / (name + ".tsv")))
+        assert {r["genus"] for r in rows} == {"X", "Y", "Unclassified"}
+        assert all(r["feature"].startswith("SR-") for r in rows)
     assert not (out / "genus_findings.tsv").exists()
     pairs = [
         r
@@ -208,6 +215,13 @@ def test_taxonomy_browser(tmp_path, study_folder):
 try{
 const check=(v,msg)=>{if(!v)throw Error(msg)};
 check(!$("taxonomy").hidden&&$("taxRank").value==="genus"&&$("taxCut").value==="50","defaults");
+check($("genusSource").textContent.includes("a.fa"),"source");
+for (const id of ["matrixGrid","presenceRows","uFeature","sequenceRows","feature"]) {
+ check(/SR-[a-f0-9]{12} · X/.test($(id).textContent),id+" genus");
+ check($(id).textContent.includes(" · Unclassified"),id+" unknown");
+}
+$("presenceSearch").value="Unclassified";$("presenceSearch").oninput();
+check($("presenceRows").querySelectorAll("tbody tr").length===1,"genus search");
 for(const rank of ["family","phylum","genus"]){
  $("taxRank").value=rank;$("taxRank").onchange();
  $("taxCut").value="80";$("taxCut").onchange();

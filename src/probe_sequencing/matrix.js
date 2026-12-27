@@ -30,7 +30,7 @@ function matrixCell(row,metric,color,max){
 }
 function describeCell(sample,feature,row,metric,workflows){
  const [mean,sd,ratio,between,within,means]=row?.[metric]||[0,0,"","","",workflows.map(()=>0)];
- return [sampleName(sample)+" · "+feature,
+ return [sampleName(sample)+" · "+sequenceLabel(feature),
    amount(mean,metric)+" ± "+amount(sd,metric)+"   ·   SD / mean "+ratioText(ratio),
    "Workflow "+shareText(between)+"   ·   Settings "+shareText(within),
    ...workflows.map((w,i)=>w+"  "+amount(means[i],metric)),
@@ -48,7 +48,7 @@ function matrixSection(sets,choose){
    const term=search.value.trim().toLowerCase(),sortSD=$("matrixSort").value==="sd";
    const candidates=[];
    for(const [feature,cells] of index){
-     if(!feature.toLowerCase().includes(term))continue;
+     if(!sequenceLabel(feature).toLowerCase().includes(term))continue;
      let score=0;
      for(const row of cells.values())score=sortSD?Math.max(score,row[metric][1]):score+row[metric][0];
      const first=$("matrixSort").value==="dependent"&&data.priority?.has(feature);
@@ -72,8 +72,8 @@ function matrixSection(sets,choose){
      const h=el("th",sampleName(id));h.scope="col";head.append(h);
    }
    for(const entry of shown){
-     const tr=body.insertRow(),label=el("th",entry.feature);
-     label.scope="row";label.title=entry.feature;
+     const tr=body.insertRow(),label=el("th",sequenceLabel(entry.feature));
+     label.scope="row";label.title=sequenceLabel(entry.feature);
      if(entry.feature.length>32)label.textContent=body.rows.length+". "+entry.feature.slice(0,6)+"…"+entry.feature.slice(-5);
      tr.append(label);
      entry.display=ids.map(id=>{
@@ -81,7 +81,7 @@ function matrixSection(sets,choose){
        const td=tr.insertCell(),text=(dense?"":cell.text)+(cell.split?"*":"");
        td.style.backgroundColor=cell.fill;td.style.color=cell.ink;
        const button=el("button",text);
-       button.setAttribute("aria-label",sampleName(id)+" · "+entry.feature+" · "+cell.text);
+       button.setAttribute("aria-label",sampleName(id)+" · "+sequenceLabel(entry.feature)+" · "+cell.text);
        td.append(button);
        return {...cell,text};
      });
@@ -120,7 +120,7 @@ function downloadMatrix(names,rows,dense,scale,end,max){
  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
  const canvas=document.createElement("canvas").getContext("2d");canvas.font="14px Arial";
  const measure=s=>Math.ceil(canvas.measureText(s).width);
- const left=Math.max(155,...rows.map(r=>measure(r.feature)+36));
+ const left=Math.max(155,...rows.map(r=>measure(sequenceLabel(r.feature))+36));
  const step=dense?29:Math.max(58,...rows.flatMap(row=>row.display.map(cell=>measure(cell.text)+12)));
  const top=47+names.reduce((v,n)=>Math.max(v,measure(n)),0),bottom=top+rows.length*30;
  const width=Math.max(680,left+names.length*step+22);
@@ -145,7 +145,7 @@ function downloadMatrix(names,rows,dense,scale,end,max){
  });
  rows.forEach(({feature,display},j)=>{
    const y=top+j*30;
-   label(16,y+20,feature);
+   label(16,y+20,sequenceLabel(feature));
    display.forEach((cell,i)=>{
      const x=left+i*step;
      add("rect",{x,y,width:step-1,height:29,fill:cell.fill});

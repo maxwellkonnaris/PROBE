@@ -60,7 +60,7 @@ Never remove Archaea unless the user asks.
 
 | Step | Settings |
 |---|---|
-| Cut length | Quality cut capped at typical read length minus 10. Test 20 shorter and 20 longer. If 20 longer is infeasible, try 40 shorter. Skip any that leave under 20 bases of overlap, or are longer than the reads |
+| Cut length | Quality cut capped at typical read length minus 10. Test 20 shorter and 20 longer. If 20 longer is infeasible, try 40 shorter. Use cuts within read lengths that leave at least 20 bases of overlap. If none fit, extend the higher-quality mate first to reach 20. Use median lengths with a warning at 12–19 bases, and stop below 12 |
 | Expected errors (forward:reverse) | 2:2; 1:1; 2:5; 2:8 |
 | truncQ | 2; 11 |
 | Merging | minOverlap 12, maxMismatch 0; minOverlap 20 (candidate) |

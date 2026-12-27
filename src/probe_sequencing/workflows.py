@@ -209,6 +209,46 @@ def plan(folder, options, inventory, libs=None):
     ]
     if not selected:
         selected = NAMES
+    overlap = sum(cap) - longest if paired else 0
+    short_overlap = False
+    fallback = ""
+    if "DADA2" in selected and paired and not candidates:
+        if overlap < 12:
+            raise ValueError(
+                f"No feasible DADA2 cut. Median reads {cap[0]} and {cap[1]} bases, "
+                f"insert {longest}: missing {12 - overlap} bases for 12-base overlap "
+                f"({20 - overlap} for 20-base overlap)."
+            )
+        if overlap < 20:
+            candidate = cap
+            short_overlap = True
+            fallback = f"Median reads leave {overlap} bases of overlap."
+            for row in inventory:
+                row["overlap_warning"] = (
+                    f"DADA2 uses median lengths with only {overlap} bases of overlap "
+                    "instead of 20."
+                )
+        else:
+            fallback = (
+                "Extend the higher-quality mate first to reach 20 bases of overlap."
+            )
+            candidate = typical.copy()
+
+            def quality_at_cut(side):
+                scores = [
+                    r["mean_q"]
+                    for r in quality
+                    if r["sample"] not in negative
+                    and r["mate"] == side + 1
+                    and r["start"] <= typical[side] < r["start"] + 10
+                ]
+                return median(scores) if scores else 0
+
+            for side in sorted(range(2), key=quality_at_cut, reverse=True):
+                candidate[side] += min(
+                    cap[side] - candidate[side], max(0, longest + 20 - sum(candidate))
+                )
+        candidates.append(":".join(map(str, candidate)))
     if options.get("length_range") and not paired:
         raise ValueError("--length-range requires merged pairs")
     if (folder / "workflows.tsv").exists():
@@ -218,10 +258,23 @@ def plan(folder, options, inventory, libs=None):
     runs, levels = [], []
     for w in selected:
         rows, menu, extras = settings.levels_for(w, folder, options, paired, candidates)
+        if w == "DADA2" and paired and len(candidates) == 1:
+            for row in rows:
+                if row["setting"] == "truncation":
+                    row["reason"] = (
+                        fallback or row["reason"]
+                    ) + " Only one feasible cut. Cut length was not varied."
         levels.extend(rows)
         baseline = {k: vals[0] for k, vals in menu.items()}
         plans = list(experiment.schedule(menu, options["seed"], w))
         for k, v in extras:
+            if (
+                short_overlap
+                and w == "DADA2"
+                and k == "min_overlap"
+                and int(v) > overlap
+            ):
+                continue
             plans.append(
                 (
                     {**baseline, k: v},
@@ -234,7 +287,7 @@ def plan(folder, options, inventory, libs=None):
                 map(int, config.get("truncation", "0:0" if paired else "0").split(":"))
             )
             required = (
-                20
+                (12 if short_overlap else 20)
                 if w == "DADA2"
                 else int(config.get("min_overlap", 10 if w == "Swarm" else 0))
             )
@@ -1381,6 +1434,14 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
             warnings.append(
                 f"{d} · Five or fewer observed quality scores in a mate. Check encoding, binning and the DADA2 error model before interpretation."
             )
+        for notice in sorted(
+            {
+                r["overlap_warning"]
+                for r in sections.get("sampling", [])
+                if r.get("overlap_warning")
+            }
+        ):
+            warnings.append(f"{d} · {notice}")
         if early:
             warnings.append(
                 f"{d} · Quality declines at least 20 bases earlier than typical in: {', '.join(early)}. Review quality_bins.tsv."
@@ -1400,6 +1461,12 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                     dict(dataset=d, run=ids[i], step=k, method=method, setting=setting)
                 )
         for w, idx in groups.items():
+            if (
+                w == "DADA2"
+                and "truncation" in configs[idx[0]]
+                and len({configs[i]["truncation"] for i in idx}) == 1
+            ):
+                warnings.append(f"{d} · DADA2 cut length was not varied.")
             size = math.prod(len({configs[i][k] for i in idx}) for k in configs[idx[0]])
             if size != len(idx) and not sampled:
                 raise ValueError(
