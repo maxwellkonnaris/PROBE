@@ -26,10 +26,24 @@ fit <- ALDEx3::aldex(Y = Y, X = model, data = design, method = "lm", n.cores = 1
 i <- match("condition", rownames(fit$X))
 stopifnot(!is.na(i), identical(colnames(fit$p.val), rownames(Y)),
           identical(colnames(fit$p.val.adj), rownames(Y)), nrow(Y) == dim(fit$estimate)[2],
-          dim(fit$estimate)[3] == as.integer(args[2]))
-res <- data.frame(id = rownames(Y), mean_log2_effect = rowMeans(fit$estimate[i, , ]),
-                  mean_hc3_se = rowMeans(fit$std.error[i, , ]),
+          dim(fit$estimate)[3] == as.integer(args[2]),
+          identical(dim(fit$std.error), dim(fit$estimate)),
+          identical(dimnames(fit$estimate)[[1]], rownames(fit$X)),
+          identical(dimnames(fit$std.error)[[1]], rownames(fit$X)),
+          identical(dimnames(fit$estimate)[[2]], rownames(Y)),
+          identical(dimnames(fit$std.error)[[2]], rownames(Y)))
+beta <- fit$estimate[i, , ]
+se <- fit$std.error[i, , ]
+se[se < 0] <- NA_real_
+mu <- rowMeans(beta)
+mc_sd <- apply(beta, 1, sd)
+# Within-draw variance plus variation of the conditional effects.
+width <- qnorm(0.975) * sqrt(rowMeans(se^2) + mc_sd^2)
+res <- data.frame(id = rownames(Y), mean_log2_effect = mu,
+                  mean_hc3_se = rowMeans(se), mc_effect_sd = mc_sd,
+                  lower_95 = mu - width, upper_95 = mu + width,
                   p = fit$p.val[i, ], p_adj_bh = fit$p.val.adj[i, ])
+for (name in names(res)[-1]) res[[name]][!is.finite(res[[name]])] <- NA_real_
 if (!any(is.finite(res$p))) stop("No estimable ALDEx3 tests")
 write.table(res, "result.tsv", sep = "\t", quote = FALSE, row.names = FALSE, na = "")
 packages <- sort(loadedNamespaces())

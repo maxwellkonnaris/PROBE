@@ -93,7 +93,10 @@ def compare(features, samples, data, lookup, case, control, pairs, draws, gamma,
         )
         results = []
         for i, row in enumerate(
-            tables.rows(root / "result.tsv", ["id", "mean_log2_effect", "mean_hc3_se", "p", "p_adj_bh"])
+            tables.rows(
+                root / "result.tsv",
+                "id mean_log2_effect mean_hc3_se mc_effect_sd lower_95 upper_95 p p_adj_bh".split(),
+            )
         ):
             if i >= len(features) or row.pop("id") != f"F{i}":
                 raise ValueError("Unexpected ALDEx3 output ordering")

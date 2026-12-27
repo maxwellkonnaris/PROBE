@@ -186,6 +186,7 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
                 opts["da_draws"],
                 opts["gamma"],
                 include_halves=True,
+                estimates_path=root / "merged_effect_estimates.tsv",
                 excluded={
                     (r["dataset"], r["sample"])
                     for r in sections.get("comparison_exclusions", [])

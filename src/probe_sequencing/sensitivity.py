@@ -1366,6 +1366,7 @@ def sensitivity(
                     da_draws,
                     gamma,
                     include_halves=joint,
+                    estimates_path=root / "effect_estimates.tsv",
                     excluded=excluded,
                     errors=errors,
                 )

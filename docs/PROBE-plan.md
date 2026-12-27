@@ -354,6 +354,38 @@ Keep the original counts in `native_counts.tsv`.
   after cleanup. Negative controls are in `negative_counts.tsv`.
   Imports cannot recover earlier processing stages.
 
+### ALDEx3 effect estimates by pipeline
+
+With `groups.tsv`, `--case` and `--control`, PROBE writes
+`effect_estimates.tsv`. When 97% clustering is available it also writes
+`merged_effect_estimates.tsv` from the ALDEx3 fits on merged counts.
+Each file crosses the features detected in that dataset and resolution
+with every finished main pipeline. Half-read controls, stress tests,
+LULU and comparison-only runs are excluded. Identical count tables can
+reuse a fit but retain separate rows.
+
+Each row identifies the dataset, feature, workflow, run, settings (JSON),
+case and control. Effects are log2 case minus control. The status is
+`estimated`, `not detected` for a feature with no assigned reads in the run,
+or `can't be compared` for a detected feature without a complete estimate.
+The last status includes a reason. Both missing states leave all numeric
+results blank. An estimated effect of zero remains zero.
+
+For draw effects b and their HC3 standard errors s, save the following.
+
+- `mean_log2_effect` and `mean_hc3_se` are the means of b and s.
+- `mc_effect_sd` is the sample SD of b across draws, with divisor draws − 1.
+- `lower_95` and `upper_95` are the endpoints of the approximate interval
+  `mean(b) ± 1.959964 × sqrt(mean(s²) + var(b))`. The first variance term
+  averages the squared HC3 errors. The second measures variation in effects
+  across draws. It is not divided by the number of draws.
+- `p` is ALDEx3’s two-sided p-value. `q` is its Benjamini–Hochberg adjusted
+  p-value within the fit. Neither is recalculated from the interval.
+
+This normal approximation is conditional on the pipeline, contrast and scale
+model. Coverage can be poor with few samples or skewed draws. The interval
+does not quantify variation across pipelines. No combined interval is reported.
+
 ### Which pipelines find each feature
 
 Count a feature once per finished main pipeline when it has at least one
