@@ -444,7 +444,7 @@ def test_native_relative_in_presence_and_cause(tmp_path):
     assert row["cause"] == cause
     found = {r["feature"]: r for r in tables.rows(out / "feature_presence.tsv")}
     assert found[row["feature"]]["cause"] == cause
-    html = (out / "report.html").read_text()
+    html = (out / "report.html").read_text(encoding="utf-8")
     data = json.loads(html.split("const report=", 1)[1].split(", p=report.plot", 1)[0])
     assert (
         data["plot"]["sequences"]["lake"]["average"]["causes"][row["feature"]] == cause
