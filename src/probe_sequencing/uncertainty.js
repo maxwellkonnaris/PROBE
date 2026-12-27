@@ -242,7 +242,7 @@ function uncertaintyView(dataset){
        text+=sampling;
        caption=(effect?"Pipeline estimates, preprocessing and scale stay fixed.":"Pipeline proportions and preprocessing stay fixed.")+(ratio===null?"":" Sampling and preprocessing are equal at "+decimal(ratio)+"×.");
      }
-     if(step>=3)rows.unshift({label:missing?"Available range":"Full range",point:[s[0],low,high]});
+     if(step>=3)rows.push({label:missing?"Available range":"Full range",point:[s[0],low,high]});
      forest(rows,base.filter(Array.isArray));
    }
    if(step===4&&effect){

@@ -294,7 +294,7 @@ def timeline():
             "grow": [1] + [ease(u * 2 - 0.8) for u in progress],
         }
 
-    add(3430)
+    add(3000)
     next_step(1)
     move(36, pipelines)
     add(5100, text=1)
