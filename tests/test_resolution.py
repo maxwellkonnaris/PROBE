@@ -200,3 +200,62 @@ def test_between_workflows_compares_pipelines_before_averaging():
     assert next(
         r["difference_pct"] for r in points if r["comparison"] == "workflows"
     ) == pytest.approx(100 / 3)
+
+
+@pytest.mark.skipif(not shutil.which("vsearch"), reason="needs VSEARCH")
+def test_singletons_cannot_steal_a_common_sequence(tmp_path):
+    import random
+
+    a = "".join(random.Random(42).choices("ACGT", k=500))
+
+    def mutate(seq, start, stop):
+        bases = list(seq)
+        for i in range(start, stop, 20):
+            bases[i] = "C" if bases[i] != "C" else "A"
+        return "".join(bases)
+
+    b = mutate(a, 20, 240)
+    c = mutate(b, 250, 450)
+    for copies in (0, 1, 4):
+        seqs = {"A": a, "B": b}
+        totals = {"A": 12000, "B": 6000}
+        if copies:
+            seqs["C"] = c
+            totals["C"] = copies
+        mapping = resolution.cluster(seqs, totals, 1, peak={**totals, "C": 1})
+        assert mapping["A"] == mapping["B"] == "A"
+        if copies:
+            assert mapping["C"] == "C"
+    assert resolution.cluster({"C": c}, {"C": 1}, 1) == {"C": "C"}
+
+    from probe_sequencing import swaps
+
+    src = tmp_path / "inputs"
+    src.mkdir()
+    design, counts = [], []
+    for i in range(5):
+        w = "mothur" if i else "DADA2"
+        run = f"p{i}"
+        design.append(
+            dict(
+                dataset="example",
+                run=run,
+                role="choice",
+                workflow=w,
+                reason="fixture",
+                configuration=json.dumps({"option": [w, i]}),
+            )
+        )
+        for feature, n in [(a, 12000), (b, 6000), (c, int(i > 0))]:
+            if n:
+                counts.append(dict(run=run, sample="lib", feature=feature, count=n))
+    tables.write_rows(src / "design.tsv", design)
+    tables.write_rows(src / "counts.tsv", counts)
+    out = tmp_path / "result"
+    sensitivity.sensitivity(out, src)
+    mapped = {r["feature"]: r for r in tables.rows(out / "merged_map.tsv")}
+    assert float(mapped[c]["main_reads"]) == 4
+    assert float(mapped[c]["max_pipeline_reads"]) == 1
+    assert mapped[b]["representative"] == a
+    assert swaps.merged_lookup(out, {f: f for f in mapped}, 1) == {a: a, b: a, c: c}
+    assert "at least two reads" in (out / "report.html").read_text(encoding="utf8")

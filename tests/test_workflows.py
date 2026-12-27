@@ -264,7 +264,7 @@ def test_native_plan_checks_pair_geometry_without_running_tools(tmp_path, monkey
         raise AssertionError("Planning must not run a tool")
 
     monkeypatch.setattr(workflows, "execute", forbid)
-    for length, match in [(None, "amplicon-length"), (181, "overlap")]:
+    for length, match in [(None, "amplicon-length"), (189, "overlap")]:
         with pytest.raises(ValueError, match=match):
             sensitivity.sensitivity(
                 tmp_path / "bad",
@@ -273,6 +273,13 @@ def test_native_plan_checks_pair_geometry_without_running_tools(tmp_path, monkey
                 amplicon_length=length,
                 plan_only=True,
             )
+    short = tmp_path / "short"
+    sensitivity.sensitivity(
+        short, src, workflows=True, amplicon_length=181, plan_only=True
+    )
+    assert (
+        "19 bases" in next(iter(tables.rows(short / "sampling.tsv")))["overlap_warning"]
+    )
     with pytest.raises(ValueError, match="exceeds --max-pipelines"):
         sensitivity.sensitivity(
             tmp_path / "bad",

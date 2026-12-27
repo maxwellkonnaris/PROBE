@@ -560,11 +560,15 @@ def merged_lookup(directory, sequences, threads):
     """Use the study's main-run centroids even for sequences unique to a swap."""
     saved = directory / "merged_map.tsv"
     abundance = Counter()
+    peak = Counter()
     original = {}
     if saved.exists():
         for row in tables.rows(saved):
-            if int(row["main_reads"]):
-                abundance[row["feature"]] = int(row["main_reads"])
+            if float(row["main_reads"]):
+                abundance[row["feature"]] = float(row["main_reads"])
+                peak[row["feature"]] = float(
+                    row.get("max_pipeline_reads", row["main_reads"])
+                )
                 original[row["feature"]] = row["representative"]
     else:
         main = {
@@ -572,6 +576,7 @@ def merged_lookup(directory, sequences, threads):
             for r in tables.rows(directory / "design.tsv")
             if r["role"] == "choice"
         }
+        totals = defaultdict(Counter)
         for row in tables.rows(directory / "counts.tsv"):
             f = row["feature"]
             if (
@@ -581,9 +586,12 @@ def merged_lookup(directory, sequences, threads):
                 and int(row["count"])
             ):
                 abundance[f] += int(row["count"])
+                totals[row["run"]][f] += int(row["count"])
+        for total in totals.values():
+            peak |= total
     if not abundance or abundance.keys() - sequences.keys():
         raise ValueError("Missing main sequences for the 97% comparison")
-    mapping = resolution.cluster(sequences, abundance, threads)
+    mapping = resolution.cluster(sequences, abundance, threads, peak)
     if any(mapping[f] != rep for f, rep in original.items()):
         raise ValueError("97% centroids disagree with the original report")
     return mapping

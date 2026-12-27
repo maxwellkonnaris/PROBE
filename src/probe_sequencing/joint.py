@@ -1274,7 +1274,7 @@ def sequence_summary(sections, prefix):
     return data
 
 
-def missing_cause(missing, groups, configs):
+def missing_cause(missing, groups, configs, matches=None):
     """Name a level only when its runs exactly match the nondetections."""
     absent, partial = [], []
     for workflow, indices in groups.items():
@@ -1298,13 +1298,17 @@ def missing_cause(missing, groups, configs):
         partial.append(
             "not detected with " + levels[0] if len(levels) == 1 else "several settings"
         )
-    causes = ["not detected by " + ", ".join(absent)] if absent else []
+    matches = matches or {}
+    causes = [matches[w] for w in absent if w in matches]
+    absent = [w for w in absent if w not in matches]
+    if absent:
+        causes.append("not detected by " + ", ".join(absent))
     if partial:
         causes.append(partial[0] if len(partial) == 1 else "several settings")
     return " · ".join(causes)
 
 
-def descriptive_view(data, runs, counts, options, traces, extra=()):
+def descriptive_view(data, runs, counts, options, traces, extra=(), relatives=None):
     """Estimate variation inside each sample before averaging over samples."""
     import numpy as np
 
@@ -1334,7 +1338,7 @@ def descriptive_view(data, runs, counts, options, traces, extra=()):
         for feature, found in present.items():
             if not found.all():
                 missing = set(np.flatnonzero(~found))
-                answer[feature] = missing_cause(missing, groups, configs)
+                answer[feature] = missing_cause(missing, groups, configs, (relatives or {}).get(feature))
                 evidence = traces.get((sample, feature), set())
                 if len(evidence) == 1 and "not detected" not in evidence:
                     answer[feature] += " · " + next(iter(evidence))
@@ -1486,6 +1490,11 @@ def descriptive_data(root, detail, sections):
                 and float(r["count"]) > 0
             ):
                 counts[r["run"]][r["sample"]][r["feature"]] += float(r["count"])
+        matches = defaultdict(lambda: defaultdict(dict))
+        match_file = root / (prefix + "feature_matches.tsv")
+        if not genus and match_file.exists():
+            for row in tables.rows(match_file):
+                matches[row["dataset"]][row["feature"]][row["workflow"]] = row["cause"]
         for d, data in datasets.items():
             excluded = sorted(mocks.intersection(data["samples"]))
             data["excluded"] = excluded
@@ -1507,7 +1516,7 @@ def descriptive_data(root, detail, sections):
                     for sample in (None, row["sample"]):
                         traces[sample, row["feature"]].add(cause)
             if runs[d] and data["samples"]:
-                descriptive_view(data, runs[d], counts, options, traces, extras[d])
+                descriptive_view(data, runs[d], counts, options, traces, extras[d], matches[d])
                 if "average" in data:
                     data["diversity"] = effects.diversity(
                         runs[d], data["samples"], counts

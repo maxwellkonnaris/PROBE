@@ -84,7 +84,7 @@ function scatter(rows,groups,plural,depth,target=$("figure"),domain=rows){
    dot.dataset.sequence=row.id;
    if(main&&row.group===4)dot.setAttribute("stroke","none");
    else if(main&&row.missing){dot.setAttribute("stroke","#222");dot.setAttribute("stroke-width",1.2)}
-   svgNode(dot,"title",{},row.id+" · Mean "+precise(row.mean)+" · SD / mean "+precise(row.cv)+" · Sampling SD / mean "+precise(row.error*100/row.mean));
+   svgNode(dot,"title",{},sequenceLabel(row.id)+" · Mean "+precise(row.mean)+" · SD / mean "+precise(row.cv)+" · Sampling SD / mean "+precise(row.error*100/row.mean));
  }
  groups.forEach(([name,desc],i)=>{
    const yy=bottom+(small?75:88)+i*26;
@@ -264,12 +264,12 @@ function sequencePlot(rows,metric,workflows,sample){
    const tick=el("span",amount(i*step,metric));tick.style.left=grid[i];axis.append(tick);
  }
  for(const row of rows){
-   const [mean,sd,,,,means]=row[metric],track=line(row[0],meanSD(row,metric));
+   const [mean,sd,,,,means]=row[metric],track=line(sequenceLabel(row[0]),meanSD(row,metric));
    if(row[0].length>32){
      const label=track.previousElementSibling;
      label.textContent=(rows.indexOf(row)+1)+". "+row[0].slice(0,8)+"…"+row[0].slice(-6);
    }
-   track.title=sample+" · "+row[0]+" · "+meanSD(row,metric);
+   track.title=sample+" · "+sequenceLabel(row[0])+" · "+meanSD(row,metric);
 
    const bar=el("span"),center=el("span");
    bar.className="sdBar";bar.style.left=position(mean-sd);bar.style.width=200*sd/(high-low)+"%";
@@ -278,7 +278,7 @@ function sequencePlot(rows,metric,workflows,sample){
      const dot=el("span");dot.className="workflowMean";
      dot.dataset.shape=i%lineColor.length;dot.style.background=lineColor[i%lineColor.length];dot.style.left=position(x);
      dot.style.top=50+(i-(means.length-1)/2)*Math.min(28,72/means.length)+"%";
-     dot.title=sample+" · "+row[0]+" · "+workflows[i]+" · "+amount(x,metric);
+     dot.title=sample+" · "+sequenceLabel(row[0])+" · "+workflows[i]+" · "+amount(x,metric);
      track.append(dot);
    });
  }
@@ -318,7 +318,7 @@ function sequenceSection(d,views,refresh,plural){
    $("matrixMissing").textContent="Gray means no "+plural.slice(0,-1)+" reported the sequence in that sample.";
    function list(){
      const term=search.value.trim().toLowerCase();
-     const entries=rows.filter(row=>row[0].toLowerCase().includes(term));
+     const entries=rows.filter(row=>sequenceLabel(row[0]).toLowerCase().includes(term));
      if(sort.value==="sd")entries.sort((a,b)=>b[m][1]-a[m][1]);
      $("sequenceHelp").textContent=(total-rows.length)+" of "+total+" sequences hidden because no "+plural.slice(0,-1)+" found them in this sample. "+(term?entries.length+" matches. ":"")+"SD / mean and variance shares use "+(m===2?"relative abundance":"counts")+". A dash means zero variance.";
      const container=$("sequenceRows");

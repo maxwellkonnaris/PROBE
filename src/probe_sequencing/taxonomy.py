@@ -1,5 +1,6 @@
 """Crossed taxonomy comparisons on finished, native counts only."""
 
+import csv
 import json
 import re
 import sys
@@ -698,9 +699,16 @@ def preview(data):
 
 
 def analyze(
-    folder, root, design, status, matrices, opts, verified=None, demo_taxonomy=None
+    folder,
+    root,
+    design,
+    status,
+    matrices,
+    opts,
+    verified=None,
+    demo_taxonomy=None,
+    annotations=None,
 ):
-    import csv
     from contextlib import ExitStack
 
     panels = study.main_runs(design, status)
@@ -801,6 +809,13 @@ def analyze(
             if not features:
                 continue
             standard = 50 if median(map(len, features)) <= 250 else 80
+            if annotations is not None:
+                db = min(dbs)
+                annotations[d] = (
+                    db,
+                    standard,
+                    {f: mapping[db, standard][f][5] or UNKNOWN for f in features},
+                )
             samples = sorted(selected[runs[0]["run"]])
             if any(set(native[r["run"]]) != set(samples) for r in runs):
                 raise ValueError(
@@ -861,3 +876,68 @@ def standard_counts(native, design, path):
         label = "Lost" if f == "Lost" else mapping.get((owners[run], f), UNKNOWN)
         counts[label] += float(r["count"])
     return matrices
+
+
+def feature_labels(folder, root, native, annotations):
+    """Label a shared code using its most abundant native variant, before preview limits."""
+    legacy = root / "genus_map.tsv"
+    if not annotations and legacy.exists():
+        source = next(
+            (
+                n
+                for n in ("genus.tsv", "genus.fa", "genus.fa.gz")
+                if (folder / n).is_file()
+            ),
+            legacy.name,
+        )
+        calls = {r["feature"]: r["genus"] for r in tables.rows(legacy)}
+        annotations = dict.fromkeys(native, (source, None, calls))
+    labels = {}
+    for dataset, (source, cutoff, calls) in annotations.items():
+        profiles = native.get(dataset, {})
+        names = {}
+        for feature, variants in profiles.items():
+            if not feature.startswith("SR-"):
+                continue
+            support = Counter()
+            for (_, seq), count in variants.items():
+                support[seq] += count
+            seq = min(support, key=lambda s: (-support[s], s))
+            name = calls.get(seq, UNKNOWN)
+            names[feature] = UNKNOWN if name in ("", "Unassigned") else name
+        if names:
+            labels[dataset] = dict(source=source, cutoff=cutoff, names=names)
+    return labels
+
+
+def label_tables(root, design, labels):
+    """Append names in the new output directory before checksums are frozen."""
+    if not labels:
+        return
+    owners = {r["run"]: r["dataset"] for r in design}
+    single = next(iter(labels)) if len(labels) == 1 else None
+    with TemporaryDirectory(dir=root) as scratch:
+        for path in sorted(root.glob("*.tsv")):
+            key = "shared" if path.name == "feature_map.tsv" else "feature"
+            with tables.open_text(path) as stream:
+                reader = csv.DictReader(stream, delimiter="\t")
+                fields = reader.fieldnames or []
+                if key not in fields or "genus" in fields:
+                    continue
+                if not any(r[key].startswith("SR-") for r in reader):
+                    continue
+                stream.seek(0)
+                reader = csv.DictReader(stream, delimiter="\t")
+                temp = Path(scratch) / path.name
+                with tables.open_text(temp, "wt") as out:
+                    writer = csv.DictWriter(
+                        out, [*fields, "genus"], delimiter="\t", lineterminator="\n"
+                    )
+                    writer.writeheader()
+                    for row in reader:
+                        d = row.get("dataset", owners.get(row.get("run"), single))
+                        name = ""
+                        if d in labels and row[key].startswith("SR-"):
+                            name = labels[d]["names"].get(row[key], UNKNOWN)
+                        writer.writerow(dict(row, genus=name))
+            temp.replace(path)

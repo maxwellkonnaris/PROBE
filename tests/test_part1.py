@@ -425,3 +425,26 @@ def test_mothur_crash_keeps_exit_and_last_output(tmp_path, monkeypatch):
             tmp_path,
             tmp_path,
         )
+
+
+def test_short_overlap_cut(tmp_path):
+    def cuts(lengths):
+        for i, n in enumerate(lengths, 1):
+            (tmp_path / f"x_R{i}.fq").write_text(
+                f"@r/{i}\n" + "A" * n + "\n+\n" + ("I" if i == 2 else "D") * n + "\n"
+            )
+        inventory = []
+        _, _, levels, _ = workflows.plan(
+            tmp_path,
+            dict(only=["DADA2"], amplicon_length=428, seed=1, max_pipelines=4096),
+            inventory,
+        )
+        return [r["value"] for r in levels if r["setting"] == "truncation"], inventory[
+            0
+        ]
+
+    assert cuts((234, 230))[0] == ["224:224"]
+    options, row = cuts((222, 220))
+    assert options == ["222:220"] and "14 bases" in row["overlap_warning"]
+    with pytest.raises(ValueError, match="200.*200.*428.*40 bases"):
+        cuts((200, 200))

@@ -6,7 +6,7 @@ from contextlib import ExitStack
 from itertools import combinations
 from math import fsum
 
-from . import joint, spread, tables
+from . import joint, sequence_matches, spread, tables
 
 
 def warnings(design, matrices, depth_only):
@@ -180,7 +180,7 @@ def routes(sections, merged):
 UNAVAILABLE = ("not_comparable", "not_run", "failed")
 
 
-def write(folder, root, design, matrices, sections, depth_only, prefix=""):
+def write(folder, root, design, matrices, sections, depth_only, prefix="", native=None):
     configs = joint.normalize(design, folder)
     states = {r["run"]: state(r) for r in sections["run_status"]}
     studies = defaultdict(lambda: defaultdict(list))
@@ -222,6 +222,7 @@ def write(folder, root, design, matrices, sections, depth_only, prefix=""):
             "settings_that_change_it",
             "read_fates",
             "finding",
+            "cause",
         ],
         "feature_presence_by_sample": [
             "dataset",
@@ -234,6 +235,11 @@ def write(folder, root, design, matrices, sections, depth_only, prefix=""):
         "workflow_pairs": "dataset version workflow_a workflow_b both both_read_share_pct only_a only_a_read_share_pct only_b only_b_read_share_pct".split(),
         "settings_presence": "dataset workflow setting run_a run_b option_a option_b appeared appeared_read_share_pct disappeared disappeared_read_share_pct".split(),
     }
+    grouped_ids = defaultdict(dict)
+    if prefix:
+        for r in sections["merged_map"]:
+            grouped_ids[r["dataset"]][r["feature"]] = r["representative"]
+    match_rows = []
     with ExitStack() as stack:
         writers = {}
         for name, header in headers.items():
@@ -282,6 +288,18 @@ def write(folder, root, design, matrices, sections, depth_only, prefix=""):
             missing = [sum(c[k] for c in unavailable.values()) for k in UNAVAILABLE]
             features = sorted(labels)
             samples_found = Counter()
+            causes = defaultdict(list)
+            for match in sequence_matches.matches(
+                d,
+                (native or {}).get(d, {}),
+                grouped_ids[d],
+                panel,
+                configs,
+                mean,
+                found,
+            ):
+                match_rows.append(match)
+                causes[match["feature"]].append(match["cause"])
 
             def detection(f, hits, values):
                 n = sum(c[f] for c in hits.values())
@@ -336,8 +354,12 @@ def write(folder, root, design, matrices, sections, depth_only, prefix=""):
                         "; ".join(notes[f]),
                         fate,
                         findings.get((d, f), untested),
+                        " · ".join(causes[f]),
                     ]
                 )
+
+    if match_rows:
+        tables.write_rows(root / (prefix + "feature_matches.tsv"), match_rows)
 
 
 def report_data(root, design):
@@ -373,6 +395,7 @@ def report_data(root, design):
                     r["settings_that_change_it"],
                     r["read_fates"],
                     r["finding"],
+                    r.get("cause", ""),
                 ]
             )
         for r in tables.rows(root / (prefix + "presence_summary.tsv")):

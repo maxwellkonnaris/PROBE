@@ -2,7 +2,7 @@ function presenceView(dataset) {
  const warnings=$("comparisonWarnings");
  warnings.replaceChildren();
  for(const msg of report.summary.warnings){
-   if(msg.startsWith(dataset+" · ") && msg.includes("cannot be compared with other workflows")){
+   if(msg.startsWith(dataset+" · ") && (msg.includes("cannot be compared with other workflows") || msg.includes("DADA2 cut length was not varied") || msg.includes("DADA2 uses median lengths"))){
      const line=el("p",msg); line.className="warn"; warnings.append(line);
    }
  }
@@ -15,7 +15,8 @@ function presenceView(dataset) {
  resolution.options[0].disabled=!views.merged;
  resolution.value=views.merged?"merged":"exact";
  $("presenceNote").textContent=(views.merged?"":"97% comparison unavailable. ")+
-   "OTU methods group similar sequences on purpose, so exact sequences show more differences.";
+   "OTU methods group similar sequences on purpose, so exact sequences show more differences."+
+   (views.merged?" A 97% group centre requires at least two reads across samples in one main pipeline. Unmatched sequences keep their own group.":"");
  function draw(){
    const data=views[resolution.value], names=data.workflows;
    const eligible=names.filter((w,i)=>data.finished[i]);
@@ -48,7 +49,7 @@ function presenceView(dataset) {
    function rows(){
      const query=search.value.trim().toLowerCase();
      const present=names.indexOf(yes.value),absent=names.indexOf(no.value);
-     const shown=data.features.filter(r=>r[0].toLowerCase().includes(query) &&
+     const shown=data.features.filter(r=>sequenceLabel(r[0]).toLowerCase().includes(query) &&
        (!group.value||r[1]===group.value) && (present<0||r[3][present]>0) && (absent<0||r[3][absent]===0));
      const value=r=>sort<3?r[sort]:r[3][sort-3];
      shown.sort((a,b)=>sign*(sort<2?value(a).localeCompare(value(b)):value(a)-value(b))||a[0].localeCompare(b[0]));
@@ -67,11 +68,11 @@ function presenceView(dataset) {
          const open=tr.getAttribute("aria-expanded")==="true";
          tr.setAttribute("aria-expanded",String(!open));
          if(open){tr.nextElementSibling.remove();return}
-         const [,,,,settings,fate,finding]=shown[i];
+         const [,,,,settings,fate,finding,cause]=shown[i];
          const detail=el("tr"),cell=detail.insertCell();
          detail.className="expanded";cell.colSpan=labels.length;
-         cell.textContent=["Settings: "+(settings||"No recorded one-setting change"),
-           "Reads: "+(fate||"No disappearance"),finding?"Finding: "+finding:""].filter(Boolean).join("\n");
+         cell.textContent=sequenceLabel([cause,"Settings: "+(settings||"No recorded one-setting change"),
+           "Reads: "+(fate||"No disappearance"),finding?"Finding: "+finding:""].filter(Boolean).join("\n"));
          tr.after(detail);
        };
        tr.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();tr.click()}};

@@ -88,8 +88,8 @@ function uncertaintyView(dataset){
  }
  function filter(preferred){
    const query=search.value.trim().toLowerCase();
-   const ids=order.filter(i=>panel.features[i].toLowerCase().includes(query));
-   feature.replaceChildren(...ids.map(i=>new Option(panel.features[i],i)));
+   const ids=order.filter(i=>sequenceLabel(panel.features[i]).toLowerCase().includes(query));
+   feature.replaceChildren(...ids.map(i=>new Option(sequenceLabel(panel.features[i]),i)));
    if(ids.includes(preferred))feature.value=preferred;
    feature.disabled=!ids.length;
    stage.hidden=!ids.length;
@@ -100,7 +100,7 @@ function uncertaintyView(dataset){
    const headers=["Feature",effect?"Effect":"Abundance","Full range",...parts.map(k=>names[k]+" (%)"),"Pipelines with estimate"];
    const records=order.map(j=>{
      const s=stats[j],a=shares(s);
-     return {j,values:[panel.features[j],s[0],s[1],...parts.map(k=>a?a[k]:""),s[8]]};
+     return {j,values:[sequenceLabel(panel.features[j]),s[0],s[1],...parts.map(k=>a?a[k]:""),s[8]]};
    });
    if(sort>=0)records.sort((a,b)=>{
      const x=a.values[sort],y=b.values[sort];

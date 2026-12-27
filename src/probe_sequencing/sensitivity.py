@@ -1029,6 +1029,7 @@ def sensitivity(
                     ),
                     [
                         *missing,
+                        *sorted({r["overlap_warning"] for r in inventory if r.get("overlap_warning")}),
                         "Review quality and overlap. Primer trimming runs before planning when primers.tsv is present. Only a full plan freezes all levels.",
                     ],
                     opts,
@@ -1405,16 +1406,17 @@ def sensitivity(
                 extra, joint_warnings = wf.compare(
                     folder, design, matrices, blocks, opts, sections, depth_only, traces
                 )
-                from . import resolution, uncertainty
+                from . import resolution, sequence_matches, uncertainty
 
                 comparison = {**sections, **extra}
-                presence.write(folder, root, design, matrices, comparison, depth_only)
+                native = sequence_matches.native_profiles(root, comparison, matrices)
+                presence.write(folder, root, design, matrices, comparison, depth_only, native=native)
                 uncertainty_views["exact"] = uncertainty.build(
                     root, design, matrices, status, depth_only
                 )
                 merged, notes = resolution.merged(
                     folder, root, design, matrices, blocks, opts, comparison,
-                    depth_only, uncertainty_views,
+                    depth_only, uncertainty_views, native=native,
                 )
                 extra.update(merged)
                 joint_warnings.extend(notes)
@@ -1474,9 +1476,10 @@ def sensitivity(
             diagnostics.write_depths(root, sections)
         taxonomy_views = {}
         if workflows:
+            annotation_calls = {}
             taxonomy_views = taxonomy.analyze(
                 folder, root, design, status, matrices, opts, verified_taxonomy,
-                demo_taxonomy=demo_taxonomy,
+                demo_taxonomy=demo_taxonomy, annotations=annotation_calls,
             )
             standard_map = root / "taxonomy_standard.tsv"
             if standard_map.exists():
@@ -1509,6 +1512,10 @@ def sensitivity(
                 joint_warnings.extend(notes)
             if tax_refs and hashes != pipelines.inventory(source):
                 raise ValueError("Taxonomy inputs changed during comparison")
+            annotations = taxonomy.feature_labels(folder, root, native, annotation_calls)
+            taxonomy.label_tables(root, design, annotations)
+            for dataset, labels in annotations.items():
+                taxonomy_views.setdefault(dataset, {})["labels"] = labels
         products = {p.name: reads.fingerprint(p) for p in sorted(root.glob("*.tsv"))}
         if expected and expected["products"] != products:
             raise ValueError("Analytical tables differ from the locked experiment")
