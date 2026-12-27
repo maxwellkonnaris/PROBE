@@ -186,6 +186,11 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
                 opts["da_draws"],
                 opts["gamma"],
                 include_halves=True,
+                excluded={
+                    (r["dataset"], r["sample"])
+                    for r in sections.get("comparison_exclusions", [])
+                    if r["excluded"] == "sample"
+                },
             )
         )
         for key in ("pipeline_effects", "conclusions", "conclusion_runs"):

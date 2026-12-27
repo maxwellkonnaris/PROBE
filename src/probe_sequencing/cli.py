@@ -181,6 +181,11 @@ def register(cmd):
         help="Inspect planned comparisons, requirements and quality profiles before running workflows.",
     )
     c.add_argument(
+        "--keep-stages",
+        action="store_true",
+        help="Keep hashed intermediate files after a successful workflow run.",
+    )
+    c.add_argument(
         "--no-workflow-splits",
         action="store_true",
         help="Omit complementary half runs to reduce workflow runtime. No noise estimate will be reported.",

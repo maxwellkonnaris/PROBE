@@ -286,6 +286,7 @@ def catalog(w, folder, opts, paired, cuts):
         )
     add("lulu", "off", LULU, "Uncurated comparison.")
     add("lulu", "defaults", LULU, "Default post-clustering curation.")
+    rows[-1]["tier"] = "comparison"
     return rows
 
 

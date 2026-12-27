@@ -64,7 +64,8 @@ def test_budget_coverage_and_controls(tmp_path, capsys):
             len(selected)
             == int(line["planned"])
             == sum(
-                int(line[k]) for k in ("standard", "mixed", "alternatives", "halves")
+                int(line[k])
+                for k in ("standard", "mixed", "alternatives", "halves", "lulu")
             )
             - int(line["reused"])
         )
@@ -131,7 +132,6 @@ def test_standard_contrasts_separate_from_mixed(tmp_path, monkeypatch):
         "max_ee",
         "minsize",
         "mapping_input",
-        "lulu",
     }
     assert all(
         float(r["difference_pct"]) == (25 if r["comparison"] == "max_diffs" else 0)
@@ -141,6 +141,8 @@ def test_standard_contrasts_separate_from_mixed(tmp_path, monkeypatch):
         not r["split_variance"] for r in tables.rows(dest / "workflow_shares.tsv")
     )
     assert any(int(r["reused"]) for r in tables.rows(dest / "stages.tsv"))
+    assert not (dest / "stages").exists()
+    assert len(list(tables.rows(dest / "lulu_comparison.tsv"))) == 4
 
 
 def test_command_cache_tracks_inputs_and_settings(tmp_path):
@@ -172,3 +174,102 @@ def test_command_cache_tracks_inputs_and_settings(tmp_path):
         )
         assert (work / "out").read_text() == content + str(level)
     assert calls == [0, 2, 3]
+
+
+def test_minimax_linkage():
+    import random
+
+    assert experiment.linkage([(0, 0), (1, 1)]) == 1
+    assert experiment.linkage(list(product(range(2), repeat=2))) == 0
+    menu = dict(a=[1, 2, 3], b=[1, 2, 3], c=[0, 1], d=[1, 2, 3, 4])
+    rng = random.Random("42:trial")
+    candidates = [experiment._draw(menu, rng) for _ in range(500)]
+    assert experiment.mixed(menu, 42, "trial") == min(
+        candidates, key=experiment.linkage
+    )
+
+
+def test_failed_sample_retains_all_workflows_and_excludes_disastrous_run(tmp_path):
+    folder = tmp_path / "study"
+    folder.mkdir()
+    design, counts = [], []
+    for i, w in enumerate(workflows.NAMES):
+        for level in range(2):
+            run = w + str(level)
+            design.append(
+                dict(
+                    run=run,
+                    dataset="trial",
+                    role="choice",
+                    workflow=w,
+                    step="joint",
+                    reason="test",
+                    configuration=json.dumps({"level": [w, level]}),
+                )
+            )
+            for sample in ["thin", "red", "blue", "green"]:
+                n = 10
+                if sample == "thin":
+                    n = 0 if i < 2 or level else 1
+                if run == "OTU1" and sample != "blue":
+                    n = 0
+                counts.append(dict(run=run, sample=sample, feature="X", count=n))
+    tables.write_rows(folder / "design.tsv", design)
+    tables.write_rows(folder / "counts.tsv", counts)
+    dest = tmp_path / "report"
+    sensitivity.sensitivity(dest, folder)
+    status = list(tables.rows(dest / "workflow_status.tsv"))
+    assert {r["workflow"] for r in status if int(r["finished"])} == set(workflows.NAMES)
+    audit = list(tables.rows(dest / "comparison_exclusions.tsv"))
+    assert [(r["sample"], r["run"]) for r in audit] == [("", "OTU1"), ("thin", "")]
+    assert audit[1]["lost_pipelines"] == "7"
+    assert {r["sample"] for r in tables.rows(dest / "cell_variability.tsv")} == {
+        "red",
+        "blue",
+        "green",
+    }
+    assert "thin" in (dest / "native_counts.tsv").read_text()
+    assert "PROBE rule" in (dest / "report.json").read_text()
+
+
+def test_keep_stages_and_isolate_lulu(tmp_path, monkeypatch):
+    folder = tmp_path / "reads"
+    v4(folder)
+    monkeypatch.setattr(cleanup, "preflight", lambda *a: [])
+    monkeypatch.setattr(sensitivity, "runtime", lambda *a: {})
+
+    def native(w, libs, cfg, opts, tmp, assign):
+        return (
+            {r["Accession"]: Counter({"A" * 80: 6, "C" * 80: 4}) for r in libs},
+            {r["Accession"]: {} for r in libs},
+        )
+
+    from probe_sequencing import extra_workflows
+
+    monkeypatch.setattr(extra_workflows, "versions", lambda opts: {})
+    monkeypatch.setattr(workflows, "native", native)
+    monkeypatch.setattr(
+        cleanup,
+        "r_filter",
+        lambda counts, *a: {s: Counter({"A" * 80: 10}) for s in counts},
+    )
+    dest = tmp_path / "report"
+    sensitivity.sensitivity(
+        dest,
+        folder,
+        workflows=True,
+        only=["Deblur"],
+        amplicon_length=253,
+        keep_stages=True,
+        no_workflow_splits=True,
+    )
+    assert (dest / "stages").is_dir()
+    plan = next(tables.rows(dest / "workflow_plan.tsv"))
+    assert int(plan["lulu"]) == 1 and float(plan["max_cramers_v"]) == 0
+    assert {
+        float(r["count_mean"]) for r in tables.rows(dest / "cell_variability.tsv")
+    } == {4, 6}
+    assert all(
+        float(r["change_pct"]) == 40 for r in tables.rows(dest / "lulu_comparison.tsv")
+    )
+    assert "LULU compares" in (dest / "report.json").read_text()

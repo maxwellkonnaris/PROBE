@@ -221,7 +221,14 @@ def plan(folder, options, inventory, libs=None):
         levels.extend(rows)
         baseline = {k: vals[0] for k, vals in menu.items()}
         plans = list(experiment.schedule(menu, options["seed"], w))
-        plans.extend(({**baseline, k: v}, "stress", "") for k, v in extras)
+        for k, v in extras:
+            plans.append(
+                (
+                    {**baseline, k: v},
+                    "lulu" if k == "lulu" else "stress",
+                    "lulu" if k == "lulu" else "",
+                )
+            )
         for config, role, comparison in plans:
             cuts = list(
                 map(int, config.get("truncation", "0:0" if paired else "0").split(":"))
@@ -263,7 +270,7 @@ def plan(folder, options, inventory, libs=None):
                 )
             )
     # Optional comparisons must not renumber main runs or their controls.
-    runs.sort(key=lambda r: ("choice", "matched", "stress").index(r["role"]))
+    runs.sort(key=lambda r: ("choice", "matched", "lulu", "stress").index(r["role"]))
     if sum(r["role"] in ("choice", "matched") for r in runs) > options["max_pipelines"]:
         raise ValueError(
             "Workflow plan exceeds --max-pipelines. Narrow the levels or raise the limit."
@@ -690,7 +697,12 @@ def prepared(libs, inventory, opts, tmp):
         sources.update(half1=[], half2=[])
     for i, (lib, meta) in enumerate(zip(libs, inventory)):
         n = meta["available"]
-        if len(sources) > 1 and n < 2 and lib["Accession"] not in negatives:
+        if (
+            len(sources) > 1
+            and n < 2
+            and lib["Accession"] not in negatives
+            and not opts.get("workflows")
+        ):
             raise ValueError("Split controls need at least two fragments per sample")
         rng = np.random.default_rng([opts["seed"], i])
         mask = np.arange(n) < n // 2
@@ -818,6 +830,9 @@ def run_grid(sources, design, opts, inventory, traces):
     for row in progress(design):
         run, w = row["run"], row["workflow"]
         role = row["role"]
+        if role == "lulu" and opts.get("lulu_missing"):
+            errors[run] = opts["lulu_missing"]
+            continue
         libs = sources.get(role, sources["choice"])
         totals = {
             s: (n // 2 if role == "half1" else n - n // 2 if role == "half2" else n)
@@ -1002,6 +1017,16 @@ def genus_comparison(
     if result is None:
         return {}, []
     matrices, taxonomy = result
+    excluded = {
+        (r["dataset"], r["sample"])
+        for r in sections.get("comparison_exclusions", [])
+        if r["excluded"] == "sample"
+    }
+    for row in design:
+        data = matrices.get(row["run"], {}).get("final", {})
+        for s in list(data):
+            if (row["dataset"], s) in excluded:
+                data.pop(s)
     for run, reason in errors.items():
         if reason:
             matrices.pop(run, None)
@@ -1022,6 +1047,7 @@ def genus_comparison(
                 opts["da_draws"],
                 opts["gamma"],
                 include_halves=True,
+                excluded=excluded,
             )
         )
     mapped = {

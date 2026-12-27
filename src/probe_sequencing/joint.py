@@ -59,7 +59,7 @@ def normalize(design, folder):
         seen.add(key)
         rows[run] = config
     for d, c, role in seen:
-        if role == "stress":
+        if role in ("stress", "lulu"):
             if (d, c, "choice") in seen:
                 raise ValueError("Stress run duplicates a main configuration")
             continue

@@ -17,6 +17,7 @@ def compare(
     gamma,
     include_halves=False,
     errors=None,
+    excluded=(),
 ):
     from .cleanup import negative_samples
 
@@ -26,7 +27,7 @@ def compare(
     groups, pairs = defaultdict(dict), defaultdict(dict)
     for r in tables.rows(folder / "groups.tsv", ["dataset", "sample", "group"]):
         d, s, group = r["dataset"], r["sample"], r["group"]
-        if s in negatives:
+        if s in negatives or (d, s) in excluded:
             continue
         if not s or s in groups[d] or group not in (case, control):
             raise ValueError(
@@ -35,11 +36,15 @@ def compare(
         groups[d][s] = group
         if r.get("pair"):
             pairs[d][s] = r["pair"]
+    insufficient = set()
     for d in {r["dataset"] for r in design}:
         if (
             set(groups[d].values()) != {case, control}
             or min(Counter(groups[d].values()).values()) < 2
         ):
+            if any(dataset == d for dataset, _ in excluded):
+                insufficient.add(d)
+                continue
             raise ValueError(f"{d} requires at least two biological samples per group")
         if pairs[d] and pairs[d].keys() != groups[d].keys():
             raise ValueError("Provide all pair identifiers or none")
@@ -65,7 +70,7 @@ def compare(
         counts[d] += int(row["role"] == "choice")
         x = {} if errors and errors.get(run) else matrices.get(run, {}).get("final", {})
         names = sorted(groups[d])
-        if x and set(names) != x.keys():
+        if x and set(names) != x.keys() and d not in insufficient:
             raise ValueError(f"groups.tsv must match final samples for {run}")
         base = dict(
             dataset=d,
@@ -86,6 +91,8 @@ def compare(
         ):
             reason = "Empty sample"
             empty[d] += int(row["role"] == "choice")
+        elif d in insufficient:
+            reason = "Fewer than two samples per group after PROBE exclusions"
         else:
             features = sorted(
                 {

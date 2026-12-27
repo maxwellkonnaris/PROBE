@@ -33,7 +33,7 @@ def preflight(folder, selected, levels, opts, libs):
     }
     active = defaultdict(set)
     for r in levels:
-        if r["tier"] == "main" or opts.get("include_candidates"):
+        if r["tier"] in ("main", "comparison") or opts.get("include_candidates"):
             active[r["setting"], r["value"]].add(r["workflow"])
     shared = ", ".join(selected)
     for w in selected:
@@ -56,14 +56,14 @@ def preflight(folder, selected, levels, opts, libs):
     if (folder / "primers.tsv").is_file() and not shutil.which("cutadapt"):
         missing.append(shared + " need cutadapt")
     if active["lulu", "defaults"] and not shutil.which("vsearch"):
-        missing.append(shared + " need vsearch for LULU")
+        missing.append("Optional LULU comparison needs vsearch")
     packages = {}
     if "DADA2" in selected:
         packages["dada2"] = "DADA2"
     if any((folder / n).is_file() for n in ("genus.fa", "genus.fa.gz")):
         packages["dada2"] = shared
     if active["lulu", "defaults"]:
-        packages["lulu"] = shared
+        packages["lulu"] = "Optional LULU comparisons"
     if (folder / "negatives.tsv").is_file():
         packages["decontam"] = shared
         controls = {
@@ -79,7 +79,8 @@ def preflight(folder, selected, levels, opts, libs):
         )
     if packages:
         if not shutil.which("Rscript"):
-            missing.append(shared + " need Rscript for " + ", ".join(packages))
+            for package, owners in packages.items():
+                missing.append(owners + " need Rscript for " + package)
         else:
             result = subprocess.run(
                 [
@@ -120,6 +121,8 @@ def preflight(folder, selected, levels, opts, libs):
         for message in missing:
             print(message, file=sys.stderr)
         return missing
+    optional = [m for m in missing if m.startswith("Optional LULU")]
+    missing = [m for m in missing if m not in optional]
     if missing:
         raise ValueError(
             "Missing requirements: "
@@ -130,6 +133,7 @@ def preflight(folder, selected, levels, opts, libs):
         from .extra_workflows import mothur_settings
 
         mothur_settings(folder)
+    return optional
 
 
 def taxonomy(folder, features, tmp, opts):

@@ -6,6 +6,7 @@ import math
 import re
 import shutil
 import subprocess
+import sys
 from collections import Counter, defaultdict
 from importlib.resources import files
 from pathlib import Path
@@ -78,7 +79,7 @@ def imported(folder, joint=False):
     for r in design:
         if joint:
             if r.setdefault("role", "choice") not in (
-                ("choice", "matched", "stress", "half1", "half2")
+                ("choice", "matched", "stress", "lulu", "half1", "half2")
                 if "workflow" in r
                 else (*ROLES, "matched")
             ):
@@ -718,6 +719,7 @@ def sensitivity(
     index_design=None,
     remove_archaea=False,
     no_workflow_splits=False,
+    keep_stages=False,
     verified_genus=None,
     null_splits=None,
     null_group=None,
@@ -915,6 +917,7 @@ def sensitivity(
             raise ValueError("--baseline-only excludes extra comparisons.")
         opts.update(
             workflows=True,
+            keep_stages=keep_stages,
             joint=True,
             plan_only=plan_only,
             baseline_only=baseline_only,
@@ -937,6 +940,7 @@ def sensitivity(
             amplicon_length,
             plan_only,
             no_workflow_splits,
+            keep_stages,
             baseline_only,
             include_candidates,
             deblur_forward,
@@ -1091,7 +1095,12 @@ def sensitivity(
             matrices, tracking, mappings, errors = wf.execute(
                 libs,
                 design,
-                {**opts, "study_folder": folder, "output_root": root},
+                {
+                    **opts,
+                    "study_folder": folder,
+                    "output_root": root,
+                    "lulu_missing": ", ".join(missing or []),
+                },
                 inventory,
                 traces,
             )
@@ -1200,9 +1209,44 @@ def sensitivity(
             raise ValueError(
                 "ALDEx3 comparison requires a shared region or an explicit feature map"
             )
+        excluded, panel_notes = set(), []
+        if workflows:
+            from . import experiment
+
+            excluded, audit, panel_notes = experiment.common_samples(
+                design, matrices, errors
+            )
+            extra_tables["comparison_exclusions"] = audit
+            extra_tables["lulu_comparison"] = list(
+                experiment.lulu_results(design, matrices, errors)
+            )
+            if extra_tables["lulu_comparison"]:
+                if not precomputed:
+                    panel_notes.extend(missing or [])
+                for d in sorted({r["dataset"] for r in design if r["role"] == "lulu"}):
+                    n = max(
+                        (
+                            len(matrices.get(r["run"], {}).get("final", {}))
+                            for r in design
+                            if r["dataset"] == d and r["role"] == "choice"
+                        ),
+                        default=0,
+                    )
+                    if n < 10:
+                        panel_notes.append(
+                            f"{d} · LULU compares occurrence patterns across samples. Only {n} samples remain (PROBE warning threshold: 10). See lulu_comparison.tsv."
+                        )
+            if excluded:
+                inventory[:] = [
+                    r
+                    for r in inventory
+                    if (opts.get("dataset_name", "Reads"), r["sample"]) not in excluded
+                ]
+            for note in panel_notes:
+                print(note, file=sys.stderr)
         blocks = {}
         for r in records(folder, "blocks.tsv", "dataset sample block"):
-            if r["sample"] in negatives:
+            if r["sample"] in negatives or (r["dataset"], r["sample"]) in excluded:
                 continue
             key = r["dataset"], r["sample"]
             if key in blocks:
@@ -1297,6 +1341,7 @@ def sensitivity(
             {k: r[k] for k in ("dataset", "sample", "group")}
             for r in records(folder, "groups.tsv", "dataset sample group")
             if r["sample"] not in negatives
+            and (r["dataset"], r["sample"]) not in excluded
         ]
         if null_splits:
             sections.update(
@@ -1319,6 +1364,7 @@ def sensitivity(
                     da_draws,
                     gamma,
                     include_halves=joint,
+                    excluded=excluded,
                     errors=errors,
                 )
             )
@@ -1456,7 +1502,7 @@ def sensitivity(
                 dict(dataset=owners[r["run"]], **r) for r in sections["null_splits"]
             ]
         failed = summary["empty"] + summary["failed"]
-        warnings = []
+        warnings = list(panel_notes)
         if workflows:
             selected = {r["workflow"] for r in design if r["role"] == "choice"}
             if (root / "dada2_model_warnings.tsv").is_file():
@@ -1510,7 +1556,10 @@ def sensitivity(
             from .joint import report
 
             summary["warnings"] = warnings + joint_warnings
-            return report(root, summary, opts, sections, display_names)
+            result = report(root, summary, opts, sections, display_names)
+            if workflows and not keep_stages and (root / "stages").is_dir():
+                shutil.rmtree(root / "stages")
+            return result
         summary["warnings"] = warnings
         plot = dict(
             decisions=sections["decisions"],

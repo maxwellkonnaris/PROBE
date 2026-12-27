@@ -49,10 +49,9 @@ The first retained main value is the standard one. "(candidate)" marks thin supp
 | Non-target | Remove chloroplasts and mitochondria; keep all; also remove eukaryotes and unassigned | A taxonomy reference is supplied |
 | Contaminants | decontam 0.1; decontam 0.5 | Negative controls are named |
 | Reads from other samples | No correction; UNCROSS2 with f = 0.01 (unique dual indexes), 0.03 (combinatorial) or 0.05 (single) | The user states the index design. Run per sequencing run |
-| Near-duplicates | None; LULU at its defaults | Always |
+| Near-duplicates | LULU defaults as a separate comparison against the standard | Once per workflow outside the main results |
 
-Apply the last four to the saved table of each pipeline, in the same way for every
-workflow. Never rerun a workflow for them.
+Apply shared cleanup to saved count tables. Run LULU only on the standard of each workflow, with role `lulu`. Its result is in `lulu_comparison.tsv`. It never contributes to the mixed set, matched effects, means, SDs or findings. Warn below ten retained samples (a PROBE heuristic). Baseline-only mode omits this comparison. An unavailable LULU dependency leaves the main comparison intact.
 
 mothur uses the shared non-target step after counting.
 Never remove Archaea unless the user asks.
@@ -250,6 +249,15 @@ Rules
 - Write a coverage table with one row per step and one column per workflow. Each
   cell gives the settings compared, or "not varied" with the reason.
 
+### Common samples (PROBE rule)
+
+Within each dataset, first exclude full pipelines losing more than half of
+the biological samples. Then omit any sample with zero assigned counts in
+a remaining mixed or one-change pipeline from every comparison. Exactly
+half is included in the second step. Stress, LULU and half-read runs cannot
+exclude samples. Save names and loss counts in `comparison_exclusions.tsv`.
+Keep the original counts in `native_counts.tsv`.
+
 ### Plan and execution
 
 - In `design.tsv`, `choice` is the mixed set. The `comparison` column marks
@@ -260,6 +268,10 @@ Rules
   and infeasible levels first. Split rows sharing the same choices so far
   evenly among the next step's values. This gives unique configurations,
   with level counts differing by at most one for the eligible product.
+  For incomplete products draw 500 seeded candidate sets and minimize the
+  largest pairwise Cramér’s V among varying settings. Ties retain the first
+  draw. For a complete product every order gives the same set. Save
+  `max_cramers_v` in `workflow_plan.tsv`, using zero for fewer than two factors.
 - Use finished mixed rows for means, SDs and variance shares. For a setting
   change, compare each alternative with the standard. Skip failed pairs.
 - Run just one complementary pair of half-read controls per workflow, at
@@ -279,6 +291,10 @@ Rules
 - Store intermediates under `stages/` within the output folder. Record
   SHA-256 hashes of inputs and settings and reuse counts in `stages.tsv`.
   Reuse is local to this execution. The native mothur batch is one stage.
+  Delete only the new run’s `stages/` after a successful report, unless
+  `--keep-stages` was requested. Keep the manifest. Estimate working disk
+  before running using 512 bytes per input fragment per native run and 128
+  per output run. This rough budget excludes references and is not a limit.
 
 ### Tests for Part 2
 

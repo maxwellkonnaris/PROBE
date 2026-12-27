@@ -36,7 +36,7 @@ def test_main_rules_candidates_and_geometry(tmp_path):
     _, design, levels, _ = plan(tmp_path)
     assert all(r["source"] for r in levels if r["tier"] == "main")
     assert {r["workflow"] for r in design if r["baseline"]} == set(workflows.NAMES)
-    assert {r["role"] for r in design} == {"choice", "matched"}
+    assert {r["role"] for r in design} == {"choice", "matched", "lulu"}
     rules = [r for r in levels if r["source"] == "PROBE rule"]
     assert {r["setting"] for r in rules} == {"truncation", "trim_length", "support"}
     assert all(r["tier"] == "main" and r["source_type"] == "PROBE rule" for r in rules)
