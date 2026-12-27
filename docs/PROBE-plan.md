@@ -467,17 +467,20 @@ and 80 above that. With one eligible file the standard also supplies the
 existing genus selector unless a separate root-level genus map or FASTA
 already supplies it. No eligible file gives a skip notice.
 
-Within each dataset, rank and cutoff, compare sets of native sequence IDs.
-`taxonomy_pairs.tsv` gives counts and shares of reads for identical sets
-with the same name, identical sets with different names, split or combined
-sets, classification on one side only and no classification on either side.
-Classified sequences with unequal sets count as split or combined. A
-sequence unclassified on one side counts only in the one-sided category.
-Renamed sets share a label showing both names in subsequent comparisons.
-A shared spelling alone does not establish equivalence. For explicit
-aliases supply `taxonomy/synonyms.tsv` with columns `database`, `name`,
-`canonical` and optionally `rank` (default `genus`). Use the full database
-filename. Aliases affect aggregation, leaving the raw pair audit intact.
+Within each dataset and rank, identical names always match. Different
+names match when they cover the same nonempty set of sequences among
+those classified in both databases. Use the 50 cutoff to establish this
+mapping for both cutoffs, so a stricter threshold cannot hide a split.
+Require direct support for inferred renames across databases. A rename
+cannot combine two names that coexist in any one database.
+
+For explicit aliases supply `taxonomy/synonyms.tsv` with columns
+`database`, `name`, `canonical` and optionally `rank` (default `genus`).
+Use the full database filename. The same within-database safeguard applies.
+`taxonomy_pairs.tsv` classifies each sequence at each cutoff as the same
+taxon, a rename, a split or combination, classified on only one side, or
+unclassified on both. Only changed assignments and one-sided calls count
+as reads assigned differently. Raw names remain in the assignments table.
 
 #### Genus counts, variation and findings
 

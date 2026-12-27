@@ -18,8 +18,8 @@ CUTS = (50, 80)
 UNKNOWN = "Unclassified"
 PARTS = ("workflows", "settings", "database", "cutoff", "combined")
 GROUPS = (
-    "same name, same sequences",
-    "different name, same sequences (renamed)",
+    "same genus",
+    "same genus under another name",
     "split or combined",
     "classified in one database only",
     "unclassified in both",
@@ -158,78 +158,112 @@ def membership(labels):
     return {g: frozenset(ix) for g, ix in groups.items()}
 
 
+def matched_names(a, b):
+    """Equal nonempty memberships restricted to sequences called on both sides."""
+    shared = set().union(*a.values()) & set().union(*b.values())
+    right = {ix & shared: name for name, ix in b.items() if ix & shared}
+    return {
+        (name, right[key]) for name, ix in a.items() if (key := ix & shared) in right
+    }
+
+
 def reconcile(labels, dbs, synonyms, rank):
-    """Only join different names with equal, nonempty members or an explicit synonym."""
+    """Keep identical names together and never collapse taxa in one database."""
     members = {key: membership(v) for key, v in labels.items()}
-    parent = {}
-
-    def find(x):
-        parent.setdefault(x, x)
-        while x != parent[x]:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    def join(x, y):
-        a, b = find(x), find(y)
-        if a != b:
-            parent[b] = a
-
-    for cut in CUTS:
-        identical = {}
-        for db in dbs:
-            for name, ix in members[db, cut].items():
-                node = (db, name)
-                find(node)
-                join(node, identical.setdefault(ix, node))
-    explicit = {}
-    for node in list(parent):
-        alias = synonyms.get((rank, *node))
-        if alias:
-            join(node, explicit.setdefault(alias, node))
-    for node in list(parent):
-        if node[1] in explicit:
-            join(node, explicit[node[1]])
-    components = defaultdict(list)
-    for node in parent:
-        components[find(node)].append(node)
-    # Do not let a tie in a stricter cutoff collapse two distinct taxa in one database.
-    canonical = {}
-    for nodes in components.values():
-        aliases = {
-            synonyms[rank, db, name]
-            for db, name in nodes
-            if (rank, db, name) in synonyms
-        }
-        if len(aliases) > 1:
-            raise ValueError("Conflicting synonyms for identical sequence sets")
-        names = sorted({name for _, name in nodes})
-        merged = " / ".join(names)
-        for db, name in nodes:
-            alias = next(iter(aliases), None)
-            ambiguous = len({d for d, _ in nodes}) != len(nodes)
-            canonical[db, name] = alias or (name if ambiguous else merged)
+    # Both cutoffs use the same calls. Use the most inclusive one to avoid
+    # inferring a rename when the stricter cutoff has hidden part of a split.
+    coverage = {db: members[db, min(CUTS)] for db in dbs}
     owners = defaultdict(set)
-    for node, value in canonical.items():
-        owners[value].add(find(node))
-    for (db, name), value in list(canonical.items()):
-        if len(owners[value]) > 1:
-            canonical[db, name] = f"{value} [{db}]"
+    aliases = {}
+    for db, groups in coverage.items():
+        for name in groups:
+            owners[name].add(db)
+            alias = synonyms.get((rank, db, name))
+            if alias and aliases.setdefault(name, alias) != alias:
+                raise ValueError(f"Conflicting synonyms for {name}")
+
+    canonical = {name: name for name in owners}
+    explicit = defaultdict(set)
+    for name, alias in aliases.items():
+        explicit[alias].add(name)
+        if alias in owners:
+            explicit[alias].add(alias)
+        if alias in aliases and aliases[alias] != alias:
+            raise ValueError(f"Conflicting synonyms for {alias}")
+
+    def distinct(names):
+        seen = set()
+        for name in names:
+            if seen.intersection(owners[name]):
+                return False
+            seen.update(owners[name])
+        return True
+
+    reserved = set()
+    for alias, names in explicit.items():
+        if distinct(names):
+            canonical.update(dict.fromkeys(names, alias))
+            reserved.update(names)
+
+    matches = Counter()
+    for a, b in combinations(dbs, 2):
+        for x, y in matched_names(coverage[a], coverage[b]):
+            if x != y and not (
+                x in reserved and y in reserved and canonical[x] != canonical[y]
+            ):
+                matches[tuple(sorted((x, y)))] += 1
+
+    links = defaultdict(set)
+    for (x, y), count in matches.items():
+        if count == len(owners[x]) * len(owners[y]):
+            links[x].add(y)
+            links[y].add(x)
+    # Only merge mutually supported names, never a chain of partial matches.
+    visited = set()
+    for name in sorted(links):
+        if name in visited:
+            continue
+        group = links[name] | {name}
+        if any(links[x] | {x} != group for x in group):
+            continue
+        visited.update(group)
+        targets = {canonical[x] for x in group & reserved}
+        if len(targets) > 1:
+            continue
+        if targets:
+            label = targets.pop()
+            group = group | explicit[label]
+        else:
+            label = " / ".join(sorted(group))
+            if label in owners or label in explicit:
+                continue
+        if distinct(group):
+            canonical.update(dict.fromkeys(group, label))
+            if label in explicit:
+                explicit[label].update(group)
+
     aligned = {
-        key: [canonical.get((key[0], g), UNKNOWN) for g in values]
+        key: [canonical.get(g, UNKNOWN) for g in values]
         for key, values in labels.items()
     }
     return aligned, members
 
 
-def pair_groups(left, right, a, b):
-    for x, y in zip(left, right, strict=True):
+def pair_groups(left, right, a, b, *, aligned=None):
+    if aligned is None:
+        pairs = matched_names(a, b)
+        same = (
+            (x, y) in pairs and x not in b and y not in a for x, y in zip(left, right)
+        )
+    else:
+        same = (x == y for x, y in zip(*aligned, strict=True))
+    for x, y, equivalent in zip(left, right, same, strict=True):
         if x == UNKNOWN or y == UNKNOWN:
             yield 4 if x == y else 3
-        elif a[x] != b[y]:
-            yield 2
+        elif x == y:
+            yield 0
         else:
-            yield int(x != y)
+            yield 1 if equivalent else 2
 
 
 def components(x, workflows):
@@ -519,7 +553,11 @@ def rank_view(
             ids = np.array(
                 list(
                     pair_groups(
-                        raw[a, cut], raw[b, cut], members[a, cut], members[b, cut]
+                        raw[a, cut],
+                        raw[b, cut],
+                        members[a, cut],
+                        members[b, cut],
+                        aligned=(labels[a, cut], labels[b, cut]),
                     )
                 )
             )
@@ -538,6 +576,7 @@ def rank_view(
                 )
             rows = []
             for i, group in enumerate(GROUPS):
+                group = group.replace("genus", rank)
                 number = int((ids == i).sum())
                 pct = 100 * (mass[:-1][ids == i].sum() + (mass[-1] if i == 4 else 0))
                 output(

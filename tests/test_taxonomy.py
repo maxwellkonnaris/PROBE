@@ -264,4 +264,95 @@ def test_synonyms_and_mixed_coverage():
         taxonomy.pair_groups(
             raw["a", 50], raw["b", 50], members["a", 50], members["b", 50]
         )
-    ) == [2, 3, 4]
+    ) == [1, 3, 4]
+
+
+@pytest.mark.parametrize(
+    "right,expected,groups",
+    [
+        (["X"] * 10, 0, [10, 0, 0, 0, 0]),
+        (["Y"] * 10, 0, [0, 10, 0, 0, 0]),
+        (["X"] * 9 + [""], 10, [9, 0, 0, 1, 0]),
+        (["X"] * 9 + ["Y"], 10, [9, 0, 1, 0, 0]),
+        (["Y"] * 9 + [""], 10, [0, 9, 0, 1, 0]),
+        (["Y"] * 6 + ["Z"] * 4, 100, [0, 0, 10, 0, 0]),
+    ],
+)
+def test_ten_equal_sequences(tmp_path, right, expected, groups):
+    features = list("abcdefghij")
+    calls = {
+        (db, cut): {f: [""] * 5 + [g] for f, g in zip(features, names)}
+        for db, names in [("A", ["X"] * 10), ("B", right)]
+        for cut in taxonomy.CUTS
+    }
+    rows = {}
+    taxonomy.rank_view(
+        "genus",
+        "test",
+        ["A", "B"],
+        calls,
+        features,
+        [{"workflow": "w", "run": "r"}],
+        {"r": {"sample": dict.fromkeys(features, 1)}},
+        ["sample"],
+        50,
+        {},
+        lambda key, row: rows.setdefault(key, []).append(row),
+        {},
+        tmp_path,
+    )
+    assert [r["different_pct"] for r in rows["taxonomy_changes"]] == pytest.approx(
+        [expected] * 2
+    )
+    assert [r["sequences"] for r in rows["taxonomy_pairs"]] == groups * 2
+    assert [r["read_share_pct"] for r in rows["taxonomy_pairs"]] == pytest.approx(
+        [n * 10 for n in groups] * 2
+    )
+    assert all(" [" not in r["genus"] for r in rows["genus_variability"])
+    if expected == 0:
+        assert all(r["database"] == 0 for r in rows["genus_variability"])
+
+
+def test_renames_do_not_collapse_distinct_names():
+    raw = {
+        (db, cut): names
+        for cut in taxonomy.CUTS
+        for db, names in [("a", ["Alpha", "Beta"]), ("b", ["Beta", "Alpha"])]
+    }
+    for aliases in ({}, {("genus", "a", "Alpha"): "Beta"}):
+        labels, _ = taxonomy.reconcile(raw, ["a", "b"], aliases, "genus")
+        assert labels == raw
+
+
+def test_strict_cutoff_cannot_rename_a_split():
+    raw = {
+        ("a", 50): ["X", "X"],
+        ("b", 50): ["Y", "Z"],
+        ("a", 80): ["X", taxonomy.UNKNOWN],
+        ("b", 80): ["Y", taxonomy.UNKNOWN],
+    }
+    labels, _ = taxonomy.reconcile(raw, ["a", "b"], {}, "genus")
+    assert labels == raw
+
+
+def test_explicit_alias_changes_only_the_named_assignment():
+    raw = {
+        (db, cut): names
+        for cut in taxonomy.CUTS
+        for db, names in [("a", ["Alpha", "Alpha"]), ("b", ["Beta", "Gamma"])]
+    }
+    labels, _ = taxonomy.reconcile(
+        raw, ["a", "b"], {("genus", "b", "Beta"): "Alpha"}, "genus"
+    )
+    assert labels["a", 50] == ["Alpha", "Alpha"]
+    assert labels["b", 50] == ["Alpha", "Gamma"]
+
+
+def test_third_database_prevents_accidental_merge():
+    raw = {
+        (db, cut): names
+        for cut in taxonomy.CUTS
+        for db, names in [("a", ["X", "X"]), ("b", ["Y", "Y"]), ("c", ["X", "Y"])]
+    }
+    labels, _ = taxonomy.reconcile(raw, ["a", "b", "c"], {}, "genus")
+    assert labels == raw
