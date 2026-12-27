@@ -843,8 +843,8 @@ def test_large_report_payload(tmp_path, monkeypatch):
         dict(kind="joint"),
         {"sample": "A</script>", "value": 0.1234567},
     )
-    html = (tmp_path / "report.html").read_text()
+    html = (tmp_path / "report.html").read_text(encoding="utf8")
     assert '<script src="report.data.js">' in html
-    blob = (tmp_path / "report.data.js").read_text().split('"')[1]
+    blob = (tmp_path / "report.data.js").read_text(encoding="utf8").split('"')[1]
     data = json.loads(gzip.decompress(base64.b64decode(blob)))
     assert data["plot"] == {"sample": "A</script>", "value": 0.1235}

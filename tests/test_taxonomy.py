@@ -145,7 +145,7 @@ def test_one_reference_and_skip_candidates(tmp_path, study_folder):
         float(r["database"]) == 0 for r in tables.rows(out / "genus_variability.tsv")
     )
     assert len(list(tables.rows(out / "taxonomy_databases.tsv"))) == 4
-    assert "study · genus" in (out / "report.html").read_text().replace("\\u00b7", "·")
+    assert "study · genus" in (out / "report.html").read_text(encoding="utf8").replace("\\u00b7", "·")
 
 
 def test_split_and_grouped_fits(tmp_path, study_folder, monkeypatch, capsys):
@@ -202,7 +202,7 @@ def test_taxonomy_browser(tmp_path, study_folder):
     sensitivity.sensitivity(out, src)
     page = tmp_path / "test.html"
     page.write_text(
-        (out / "report.html").read_text()
+        (out / "report.html").read_text(encoding="utf8")
         + """
 <script>
 try{
@@ -221,7 +221,8 @@ check($("taxTable").querySelector(".taxDetail").textContent.includes("rename.fa"
 check(/[ACGT]{160}/.test($("taxTable").textContent),"members");
 document.body.textContent="taxonomy passed";
 }catch(e){document.body.textContent="failed "+e.message}
-</script>"""
+</script>""",
+        encoding="utf8",
     )
     dom = subprocess.check_output(
         [

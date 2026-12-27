@@ -179,7 +179,7 @@ def test_presence_and_denominators(tmp_path):
         next(r for r in read("settings_presence") if r["run_a"] == "c")["disappeared"]
         == "2"
     )
-    assert "OTU: 16.67%" in (dest / "report.html").read_text()
+    assert "OTU: 16.67%" in (dest / "report.html").read_text(encoding="utf8")
     for prefix in ["", "merged_"] if shutil.which("vsearch") else [""]:
         features = read(prefix + "feature_presence")
         if prefix:
