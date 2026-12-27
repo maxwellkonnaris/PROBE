@@ -294,10 +294,10 @@ def timeline():
             "grow": [1] + [ease(u * 2 - 0.8) for u in progress],
         }
 
-    add(8000)
+    add(7000)
     next_step(1)
     move(36, pipelines)
-    add(8500, text=1)
+    add(7500, text=1)
     next_step(2)
     move(
         50,
@@ -308,18 +308,18 @@ def timeline():
         },
         ms=80,
     )
-    add(2500, text=1)
+    add(2200, text=1)
     next_step(3)
     move(28, lambda t: {"text": ease(t * 3), "truth": 0, "range": ease((t - 0.1) / 0.9)})
-    add(9000, text=1)
+    add(7900, text=1)
     next_step(4)
     move(28, lambda t: {"text": ease(t * 3), "dim": 1 - 0.6 * ease(t * 3), "bar": ease((t - 0.15) / 0.85)})
-    add(9000, text=1)
+    add(7900, text=1)
     next_step(5)
     move(10, lambda t: {"text": ease(t * 2), "dim": 0.4 + 0.6 * ease(t), "slider": ease(t)})
-    add(2500, text=1)
+    add(2200, text=1)
     move(50, lambda t: {"samples": 1 + (MOST - 1) * ease(t)})
-    add(9000)
+    add(7900)
     return frames
 
 
