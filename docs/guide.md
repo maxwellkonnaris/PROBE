@@ -2,14 +2,14 @@
 
 [Back to the README](../README.md)
 
-[Download 0.3.0](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.3.0) · [Download the offline tour](https://github.com/maxwellkonnaris/PROBE/releases/download/v0.3.0/Example.html) · [Methods and inputs](sensitivity.md) · [Matrix comparisons](benchmark.md) · [Soil example](atacama.ipynb)
+[Download 0.3.1](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.3.1) · [Download the offline tour](https://github.com/maxwellkonnaris/PROBE/releases/download/v0.3.1/Example.html) · [Methods and inputs](sensitivity.md) · [Matrix comparisons](benchmark.md) · [Soil example](atacama.ipynb)
 
 ## Try it with no study files
 
 In a fresh Python environment, run
 
 ~~~sh
-python -m pip install https://github.com/maxwellkonnaris/PROBE/releases/download/v0.3.0/probe_sequencing-0.3.0-py3-none-any.whl
+python -m pip install https://github.com/maxwellkonnaris/PROBE/releases/download/v0.3.1/probe_sequencing-0.3.1-py3-none-any.whl
 probe workbench
 ~~~
 
@@ -117,4 +117,4 @@ python -m pytest -q
 
 JSON requests use the same typed arguments as the CLI. The browser binds to loopback and accepts relative paths in a dedicated workspace. Don't serve a shared or untrusted directory.
 
-PROBE was extracted from [Biowzrd at d0b0888](https://github.com/maxwellkonnaris/biowzrd/tree/d0b0888765526f46cdfed50b3093a32c648f7485). Both packages can be used independently. Biowzrd currently accepts stable PROBE 0.1.x. Run PROBE 0.3.0 independently in a separate environment. Older Biowzrd sensitivity reports remain readable. Use their original build for locked replay.
+PROBE was extracted from [Biowzrd at d0b0888](https://github.com/maxwellkonnaris/biowzrd/tree/d0b0888765526f46cdfed50b3093a32c648f7485). Both packages can be used independently. Biowzrd currently accepts stable PROBE 0.1.x. Run PROBE 0.3.1 independently in a separate environment. Older Biowzrd sensitivity reports remain readable. Use their original build for locked replay.

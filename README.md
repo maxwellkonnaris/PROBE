@@ -2,7 +2,7 @@
 
 **Would your finding survive a different preprocessing choice?** The same 16S reads can give different answers depending on how they are turned into counts. One pipeline cannot show you that.
 
-[PROBE](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.3.0) runs your reads through many reasonable pipelines and shows what changes, by how much, and why.
+[PROBE](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.3.1) runs your reads through many reasonable pipelines and shows what changes, by how much, and why.
 
 ## Where the differences come from
 
@@ -33,10 +33,10 @@ PROBE measures disagreement, not error. It cannot tell you which pipeline is rig
 
 ## Try the example
 
-See the [finished report](https://github.com/maxwellkonnaris/PROBE/releases/download/v0.3.0/Example.html), or make it yourself. It uses simulated data and needs only Python 3.10 or later.
+See the [finished report](https://github.com/maxwellkonnaris/PROBE/releases/download/v0.3.1/Example.html), or make it yourself. It uses simulated data and needs only Python 3.10 or later.
 
 ~~~sh
-python -m pip install https://github.com/maxwellkonnaris/PROBE/releases/download/v0.3.0/probe_sequencing-0.3.0-py3-none-any.whl
+python -m pip install https://github.com/maxwellkonnaris/PROBE/releases/download/v0.3.1/probe_sequencing-0.3.1-py3-none-any.whl
 probe demo -o tour
 ~~~
 

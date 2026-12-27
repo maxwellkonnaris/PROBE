@@ -1,5 +1,12 @@
 # Changes
 
+## 0.3.1 · 2026-12-27
+
+* A 97% group centre now requires at least two reads across samples in a single finished main pipeline. Repeated single reads in different pipelines do not qualify. **The 97% results can differ from 0.3.0.** Exact sequences retain their original counts.
+* DADA2 accepts short overlaps. PROBE first extends cuts to reach 20 bases of overlap when possible. It warns when only 12–19 bases are available.
+* When a workflow omits a sequence with at least 0.1% mean relative abundance, the report names the closest full-length relative within 97% identity when available. Probable clustering matches are labelled separately from traced reads.
+* When taxonomy is available, genus names appear beside sequence codes. TSV files keep the codes and add a separate genus column.
+
 ## 0.3.0
 
 * Match identical genus names across databases even when sequence coverage differs. Recognize renames on shared classified sequences and preserve within-database splits. Only changed assignments and one-sided calls contribute to read disagreement.
