@@ -108,10 +108,11 @@ def register(cmd):
         "--demo -o step-review",
     )
     joint_options(c)
+    c.set_defaults(max_pipelines=None)
     c.add_argument(
         "--workflows",
         action="store_true",
-        help="Compare complete, primer-free DADA2, UNOISE and OTU workflows. Uses all reads and requires local tools.",
+        help="Compare all six workflows. Use --only to restrict the selection.",
     )
     c.add_argument(
         "--only",
@@ -141,7 +142,28 @@ def register(cmd):
     c.add_argument(
         "--deblur",
         action="store_true",
-        help="Run QIIME 2 Deblur for validation only. Excluded from main estimates and findings.",
+        help="Include merged-pair QIIME 2 Deblur (already included by default).",
+    )
+    c.add_argument(
+        "--include-candidates",
+        action="store_true",
+        help="Run candidates separately from the main comparisons.",
+    )
+    c.add_argument("--index-design", choices=["unique-dual", "combinatorial", "single"])
+    c.add_argument(
+        "--length-range",
+        metavar="MIN:MAX",
+        help="Compare an inclusive merged length window with no extra screen.",
+    )
+    c.add_argument(
+        "--remove-archaea",
+        action="store_true",
+        help="Explicitly exclude Archaea using a taxonomy reference.",
+    )
+    c.add_argument(
+        "--deblur-forward",
+        action="store_true",
+        help="Also run a separate forward-only Deblur comparison.",
     )
     c.add_argument(
         "--baseline-only",
@@ -156,7 +178,12 @@ def register(cmd):
     c.add_argument(
         "--plan-only",
         action="store_true",
-        help="Inspect the full workflow grid and quality profiles before running tools.",
+        help="Inspect planned comparisons, requirements and quality profiles before running workflows.",
+    )
+    c.add_argument(
+        "--keep-stages",
+        action="store_true",
+        help="Keep hashed intermediate files after a successful workflow run.",
     )
     c.add_argument(
         "--no-workflow-splits",
@@ -332,6 +359,35 @@ def parser():
     out(c)
     register(cmd)
     c = cmd(
+        "merge-order",
+        "Compare merging before and after DADA2 denoising in a separate folder.",
+        "comparison --inputs reads -o merge-check",
+    )
+    c.add_argument(
+        "directory", type=Path, help="Verified paired DADA2 workflow results"
+    )
+    c.add_argument(
+        "--inputs", type=Path, required=True, help="Original FASTQ input directory"
+    )
+    out(c)
+    c = cmd(
+        "swaps",
+        "Trace workflow differences through four diagnostic steps.",
+        "baselines --inputs reads -o swaps",
+    )
+    c.add_argument(
+        "directory",
+        type=Path,
+        help="Verified normal workflow results with baseline runs",
+    )
+    c.add_argument(
+        "--inputs", type=Path, required=True, help="Original FASTQ input directory"
+    )
+    c.add_argument(
+        "--cache", type=Path, help="Reusable block directory (default: OUTPUT/cache)"
+    )
+    out(c)
+    c = cmd(
         "summarize",
         "Compare setting shares across verified workflow reports.",
         "out1 out2 out3 -o summary",
@@ -381,6 +437,14 @@ def dispatch(args):
     from . import design, sensitivity
     from .example import demo
 
+    if args.command == "merge-order":
+        from .merge_order import compare
+
+        return compare(args.directory, args.inputs, args.output)
+    if args.command == "swaps":
+        from .swaps import swaps
+
+        return swaps(args.directory, args.inputs, args.output, args.cache)
     if args.command == "summarize":
         from .summary import summarize
 

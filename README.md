@@ -4,6 +4,23 @@
 
 **Would your finding survive a different preprocessing choice?** PROBE compares workflows on the same sequencing samples. It shows which settings change counts, where detected features disappear and whether the direction and significance of ALDEx3 findings persist.
 
+## How PROBE checks one finding
+
+A pipeline is a workflow, such as DADA2 or mothur, plus its settings. Different reasonable pipelines can give different answers from the same reads. PROBE shows how much that matters for your data.
+
+![Animated example with made-up values. The question is whether one bacterium is more abundant in treated samples than in controls. One DADA2 pipeline finds a difference. Of nine pipelines run on the same reads, seven find a difference and two do not. Joined into one range, the intervals reach zero, so the finding depends on the pipeline. Preprocessing is 27% of the uncertainty. With 10 times the samples, preprocessing makes up 44% of what is left and the range still reaches zero.](docs/six-steps.gif)
+
+*Made-up values, to show the idea.*
+
+1. **Start with one pipeline.** It gives an estimate and a 95% interval, but the interval ignores the choice of pipeline.
+2. **Run other reasonable pipelines.** The reads stay the same. Only the workflow or its settings change.
+3. **The true effect is unknown.** PROBE does not say which pipeline is right. It measures how much they disagree.
+4. **Join the intervals into one range.** If at least one pipeline has no error of its own and a valid interval, this range contains the true effect at least 95% of the time. If the range reaches zero, the finding depends on the pipeline or is not clear in any of them.
+5. **See where the uncertainty comes from.** Samples, read counts, unknown true totals (scale), workflow and settings.
+6. **Add more samples.** This projection shrinks the sampling parts only, so preprocessing makes up more of what is left.
+
+You can step through this in the report for any sequence (ASV or OTU) in your data. Comparing two groups needs group labels. Without them, the same steps use estimated relative abundance.
+
 **Preprocessing Robustness and Outcome Benchmarking Engine** · Python 3.10+ · GPL-3.0-only · Version 0.2.1
 
 [Download 0.2.1](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.2.1) · [Open the MiSeq example offline](https://github.com/maxwellkonnaris/PROBE/releases/download/v0.2.1/Example.html) · [Methods and inputs](docs/sensitivity.md) · [Matrix comparisons](docs/benchmark.md) · [Soil example](docs/atacama.ipynb)
@@ -68,9 +85,13 @@ probe sensitivity --workflows --inputs reads --amplicon-length 260 -o comparison
 probe verify comparison
 ~~~
 
-Replace 260 with your longest plausible primer-free insert in bases. Omit it for single-end reads. Planning reads all input qualities and checks mate pairing. Open **plan/report.html** and review the options and run count before executing. Each primary configuration adds two complementary split controls unless disabled. Run the baselines first. Check retention and any known mock against the [validation record](docs/validation.md) before committing to the full grid. Stress tests stay separate.
+To compare merging before and after DADA2 denoising, run `probe merge-order comparison --inputs reads -o merge-check`. The [separate diagnostic](docs/PROBE-plan.md#part-4-targeted-question-kept-separate) uses a verified paired-read report and writes its own tables.
 
-The full run uses local **R with DADA2** and **VSEARCH**. Select `--dada2` or `--vsearch` to use just one installation. VSEARCH provides UNOISE and de novo OTU clustering. Adding `--swarm`, `--mothur` or `--deblur` keeps all three defaults. Use `--only DADA2 OTU` to restrict the run, and `--dataset-name "Study A"` to name the FASTQ dataset. Match that name in metadata. The terminal lists selected and skipped workflows, completed runs and estimated time left. Deblur is validation-only. Its counts are saved separately from main estimates and findings pending a real-data check. [Input conventions and tool dependencies](docs/sensitivity.md#what-runs) include primer trimming and separate sequencing runs. No reference or executable is downloaded automatically. Supply a native genus map or DADA2 training FASTA to compare sequence and genus views. Replay verifies and reuses the saved classifications.
+To trace differences between standard workflows, run `probe swaps baselines --inputs reads -o diagnostic`. [Step swaps](docs/sensitivity.md#step-swaps-between-standard-workflows) compare read preparation, denoising or clustering, chimera removal and counting in both orders. The diagnostic uses the original reads and stays separate from the main report.
+
+Replace 260 with your longest plausible primer-free insert in bases. Omit it for single-end reads. Planning reads all input qualities and checks mate pairing. Open **plan/report.html** and review the options and run count before executing. See `workflow_plan.tsv` for the number of runs and `coverage.tsv` for the settings. PROBE compares each one-setting change against the standard and estimates variation from up to 16 balanced pipelines per workflow. Only standard pipelines get two half-read controls. Baseline-only runs skip the controls. Check retention and any known mock against the [validation record](docs/validation.md). Stress tests stay separate.
+
+The paired-read default includes **DADA2, UNOISE, OTU, Swarm, mothur and Deblur**. Restrict it explicitly with `--only DADA2 UNOISE OTU`. Before execution PROBE checks local programs and references for the selected workflows. It downloads nothing. Inspect `workflow_levels.tsv` for each setting's tier, source status and URL. `--include-candidates` adds separate comparisons outside the main estimates. See [requirements and inputs](docs/sensitivity.md#what-runs) and the [Part 1 settings](docs/PROBE-plan.md#part-1-settings-for-every-step-and-workflow).
 
 For optional local checks of duplicate labels, deliberately short overlap and read-sampling variation, see [manual validation](validation/README.md).
 
@@ -82,7 +103,7 @@ Add `groups.tsv` and `--case treated --control baseline` to the analysis for a t
 | --- | --- |
 | How large are individual pipeline differences? | `effect_points.tsv` and `merged_effect_points.tsv` |
 | How much variation occurs between workflows? | `workflow_shares.tsv` and `workflow_distances.tsv` |
-| Which settings matter within a workflow? | Select that workflow and compare share, matched change and split noise |
+| Which settings matter within a workflow? | Select that workflow and compare shares and matched changes. Check sampling variation on the standard pipeline |
 | Does the leading setting depend on a single option? | `workflow_omissions.tsv` |
 | Which runs failed or lost a sample? | `run_status.tsv` and `workflow_status.tsv` |
 | Where did disappearing features go? | `read_fates.tsv` when trace evidence exists. Counts alone cannot establish destinations. |

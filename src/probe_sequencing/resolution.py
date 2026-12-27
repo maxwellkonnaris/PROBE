@@ -82,8 +82,8 @@ def cluster(sequences, abundance, threads):
         return {f: result.get(f, f) for f in labels}
 
 
-def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
-    from . import sensitivity, stability
+def merged(folder, root, design, matrices, blocks, opts, sections, depth_only, views=None):
+    from . import presence, sensitivity, stability, uncertainty
 
     out = defaultdict(list)
     warnings = []
@@ -105,7 +105,8 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
         rows = [
             r
             for r in design
-            if r["dataset"] == d and r["role"] in ("choice", "half1", "half2")
+            if r["dataset"] == d
+            and r["role"] in ("choice", "matched", "half1", "half2")
         ]
         totals = {}
         abundance = Counter()
@@ -185,6 +186,12 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
                 opts["da_draws"],
                 opts["gamma"],
                 include_halves=True,
+                estimates_path=root / "merged_effect_estimates.tsv",
+                excluded={
+                    (r["dataset"], r["sample"])
+                    for r in sections.get("comparison_exclusions", [])
+                    if r["excluded"] == "sample"
+                },
             )
         )
         for key in ("pipeline_effects", "conclusions", "conclusion_runs"):
@@ -196,13 +203,20 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
         "cell_variability",
         "sample_depth",
         "workflow_shares",
+        "standard_splits",
         "workflow_distances",
         "effect_points",
         "workflow_omissions",
         "taxon_profiles",
+        "finding_stability",
         "grid",
     ):
         out["merged_" + key] = extra.get(key, [])
+    presence.write(
+        folder, root, eligible, projected, {**sections, **out}, set(), "merged_"
+    )
+    if views is not None:
+        views["merged"] = uncertainty.build(root, eligible, projected, status, set(), "merged_")
     out["merged_taxon_sources"] = list(
         study.sources(eligible, status, projected, blocks, set())
     )

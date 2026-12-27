@@ -6,6 +6,7 @@ import math
 import re
 import shutil
 import subprocess
+import sys
 from collections import Counter, defaultdict
 from importlib.resources import files
 from pathlib import Path
@@ -78,7 +79,7 @@ def imported(folder, joint=False):
     for r in design:
         if joint:
             if r.setdefault("role", "choice") not in (
-                ("choice", "stress", "half1", "half2")
+                ("choice", "matched", "stress", "lulu", "half1", "half2")
                 if "workflow" in r
                 else (*ROLES, "matched")
             ):
@@ -702,7 +703,7 @@ def sensitivity(
     da_draws=128,
     gamma=0.5,
     joint=False,
-    max_pipelines=360,
+    max_pipelines=None,
     finding_draws=None,
     matched_runs=20,
     workflows=False,
@@ -712,14 +713,23 @@ def sensitivity(
     swarm=False,
     mothur=False,
     deblur=False,
+    include_candidates=False,
+    deblur_forward=False,
+    length_range=None,
+    index_design=None,
+    remove_archaea=False,
     no_workflow_splits=False,
+    keep_stages=False,
     verified_genus=None,
     null_splits=None,
     null_group=None,
     only=None,
     dataset_name=None,
     block_name=None,
+    verified_taxonomy=None,
 ):
+    if max_pipelines is None:
+        max_pipelines = 4096 if workflows or only else 360
     limit = reads_per_sample
     reads_per_sample = 5000 if limit is None else limit
     opts = dict(
@@ -850,9 +860,12 @@ def sensitivity(
         raise ValueError(
             "Select additional tools only with --workflows and FASTQ inputs"
         )
+    tax_refs = False
     if workflows:
+        from . import taxonomy
         from . import workflows as wf
 
+        tax_refs = any(active for *_, active in taxonomy.references(folder, include_candidates))
         if (
             not precomputed
             and not demo
@@ -870,31 +883,53 @@ def sensitivity(
             or not 1 <= max_pipelines <= 4096
         ):
             raise ValueError(
-                "Workflow mode uses complete amplicon grids and full libraries. Omit pilot, subsampling and refit flags."
+                "Workflow mode uses planned workflow comparisons and full libraries. Omit pilot, subsampling and refit flags."
             )
         if precomputed and (plan_only or amplicon_length or baseline_only):
             raise ValueError(
                 "Plan and overlap options apply only to workflow FASTQ inputs"
             )
         if not precomputed:
-            selected = wf.selection(only, dada2, vsearch, swarm, mothur, deblur)
+            selected = wf.selection(only)
             if only is not None:
                 opts["only"] = selected
             dada2 = "DADA2" in selected
             vsearch = "UNOISE" in selected or "OTU" in selected
             swarm, mothur, deblur = (w in selected for w in wf.NAMES[3:])
         joint = True
-        if deblur and not (vsearch or dada2 or swarm or mothur):
-            no_workflow_splits = True
-            if case:
-                raise ValueError(
-                    "Deblur is validation only. Select a primary workflow for ALDEx3."
+        if (
+            any(
+                (
+                    include_candidates and not tax_refs,
+                    deblur_forward,
+                    index_design,
+                    length_range,
+                    remove_archaea,
                 )
+            )
+            and precomputed
+        ):
+            raise ValueError("New workflow settings require FASTQ inputs.")
+        if length_range and (
+            not re.fullmatch(r"[1-9][0-9]*:[1-9][0-9]*", length_range)
+            or int(length_range.split(":")[0]) > int(length_range.split(":")[1])
+        ):
+            raise ValueError("Use --length-range MIN:MAX with positive ordered bounds.")
+        if deblur_forward and not deblur:
+            raise ValueError("Select Deblur for --deblur-forward.")
+        if baseline_only and (include_candidates or deblur_forward):
+            raise ValueError("--baseline-only excludes extra comparisons.")
         opts.update(
             workflows=True,
+            keep_stages=keep_stages,
             joint=True,
             plan_only=plan_only,
             baseline_only=baseline_only,
+            include_candidates=include_candidates,
+            deblur_forward=deblur_forward,
+            length_range=length_range,
+            index_design=index_design,
+            remove_archaea=remove_archaea,
             swarm=swarm,
             mothur=mothur,
             deblur=deblur,
@@ -904,7 +939,20 @@ def sensitivity(
             dada2=dada2,
             reads_per_sample=None,
         )
-    elif amplicon_length or plan_only or no_workflow_splits or baseline_only:
+    elif any(
+        (
+            amplicon_length,
+            plan_only,
+            no_workflow_splits,
+            keep_stages,
+            baseline_only,
+            include_candidates,
+            deblur_forward,
+            length_range,
+            index_design,
+            remove_archaea,
+        )
+    ):
         raise ValueError("Use --workflows with --amplicon-length or --plan-only")
     if precomputed and (steps or vsearch or dada2):
         raise ValueError("Use the supplied design without FASTQ options")
@@ -920,6 +968,9 @@ def sensitivity(
             "--finding-draws requires --joint, a case/control contrast and 20–10000 refits"
         )
     display_names = sample_labels(folder) if workflows else {}
+    from . import cleanup
+
+    negatives = cleanup.negative_samples(folder) if workflows else set()
     inventory = []
     extra_tables = {}
     if workflows and not precomputed:
@@ -927,7 +978,9 @@ def sensitivity(
 
         from . import preparation
 
-        scratch = TemporaryDirectory() if (folder / "primers.tsv").exists() else None
+        primers = (folder / "primers.tsv").is_file()
+        provisional = primers and not shutil.which("cutadapt")
+        scratch = TemporaryDirectory() if primers and not provisional else None
         libs = (
             preparation.trim(folder, Path(scratch.name), threads) if scratch else None
         )
@@ -935,8 +988,21 @@ def sensitivity(
         from .joint import normalize
 
         normalize(design, folder)
-        extra_tables.update(workflow_levels=levels, quality_bins=quality)
+        from . import experiment
+
+        plan_tables = experiment.inventory(
+            design, levels, wf.NAMES, opts, sum(r["available"] for r in inventory)
+        )
+        extra_tables.update(workflow_levels=levels, quality_bins=quality, **plan_tables)
+        if provisional:
+            for row in inventory:
+                row["primers_removed"] = "no, provisional plan without Cutadapt"
+        missing = cleanup.preflight(folder, selected, levels, {**opts, "taxonomy_refs": tax_refs}, libs)
         if plan_only:
+            if provisional:
+                missing.append(
+                    "Provisional cuts use untrimmed lengths. Replan after installing Cutadapt."
+                )
             with tools.workdir(output) as root:
                 return reports.save(
                     root,
@@ -945,23 +1011,35 @@ def sensitivity(
                     dict(runs=len(design), libraries=len(libs)),
                     dict(
                         design=design,
+                        **plan_tables,
+                        requirements=[
+                            dict(
+                                status="optional"
+                                if m.startswith("Optional")
+                                else "missing",
+                                issue=m,
+                            )
+                            for m in missing
+                        ],
                         workflows=levels,
+                        workflow_levels=levels,
                         quality_bins=quality,
                         sampling=inventory,
                     ),
                     [
-                        "Review quality and overlap. Primer trimming runs before planning when primers.tsv is present. Only a full plan freezes all levels."
+                        *missing,
+                        "Review quality and overlap. Primer trimming runs before planning when primers.tsv is present. Only a full plan freezes all levels.",
                     ],
                     opts,
                 )
     env = runtime(
         {
             **opts,
-            "vsearch": vsearch or swarm or mothur,
+            "vsearch": vsearch or swarm or mothur or deblur,
             "dada2": dada2
             or bool(
                 workflows
-                and any((folder / n).exists() for n in ("genus.fa", "genus.fa.gz"))
+                and (tax_refs or any((folder / n).exists() for n in ("genus.fa", "genus.fa.gz")))
             ),
         }
     )
@@ -983,7 +1061,7 @@ def sensitivity(
             env["resolution_vsearch_sha256"] = reads.fingerprint(
                 shutil.which("vsearch")
             )
-    if case or null_splits:
+    if case or null_splits or (tax_refs and (folder / "groups.tsv").exists()):
         from . import aldex
 
         env["aldex"] = aldex.runtime()
@@ -1003,28 +1081,77 @@ def sensitivity(
                     raise ValueError(
                         "Workflow imports require workflow and reason for each run"
                     )
-                if any(wf.is_deblur(r) and r["role"] != "stress" for r in design):
-                    raise ValueError(
-                        "Deblur is validation only. Use role stress for its full runs and omit its split controls."
-                    )
-                shutil.copyfile(folder / "counts.tsv", root / "native_counts.tsv")
+                for row in design:
+                    if wf.is_deblur(row) and row["role"] != "stress":
+                        deblur_input = json.loads(row["configuration"]).get("input")
+                        if isinstance(deblur_input, list) and deblur_input[-1:] == [
+                            "forward"
+                        ]:
+                            raise ValueError(
+                                "Use role stress for forward-only Deblur comparisons."
+                            )
+                if not negatives:
+                    shutil.copyfile(folder / "counts.tsv", root / "native_counts.tsv")
             truth = {}
         elif workflows:
             tables.write_rows(root / "planned.tsv", design)
             tables.write_rows(root / "workflows.tsv", levels)
             matrices, tracking, mappings, errors = wf.execute(
-                libs, design, {**opts, "study_folder": folder}, inventory, traces
+                libs,
+                design,
+                {
+                    **opts,
+                    "study_folder": folder,
+                    "output_root": root,
+                    "lulu_missing": ", ".join(missing or []),
+                },
+                inventory,
+                traces,
             )
             if scratch:
                 scratch.cleanup()
-            if matrices:
-                tables.write_rows(root / "native_counts.tsv", long_rows(matrices))
             truth = {}
         else:
             design, matrices, tracking, mappings, errors, truth = pilot(
                 folder, opts, inventory, traces
             )
+        if negatives:
+            controls = {}
+            for run, data in matrices.items():
+                for stage, cols in data.items():
+                    removed = {
+                        s: cols.pop(s) for s in sorted(negatives.intersection(cols))
+                    }
+                    if removed:
+                        controls.setdefault(run, {})[stage] = removed
+            if controls:
+                tables.write_rows(root / "negative_counts.tsv", long_rows(controls))
+            for name, rows in [
+                ("sampling", inventory),
+                ("step_reads", tracking),
+                ("quality_bins", extra_tables.get("quality_bins", [])),
+            ]:
+                extra_tables["negative_" + name] = [
+                    r for r in rows if r["sample"] in negatives
+                ]
+                rows[:] = [r for r in rows if r["sample"] not in negatives]
+            for labels, indices in traces.values():
+                for sample in negatives:
+                    indices.pop(sample, None)
+            mappings = {
+                (run, f): target
+                for (run, f), target in mappings.items()
+                if any(
+                    f in c
+                    for cols in matrices.get(run, {}).values()
+                    for c in cols.values()
+                )
+            }
+        if workflows and matrices and (not precomputed or negatives):
+            tables.write_rows(root / "native_counts.tsv", long_rows(matrices))
         for r in records(folder, "truth.tsv", "dataset sample feature count"):
+            if r["sample"] in negatives:
+                continue
             profile = truth.setdefault((r["dataset"], r["sample"]), {})
             if r["feature"] in profile:
                 raise ValueError("Duplicate truth coordinate")
@@ -1032,6 +1159,10 @@ def sensitivity(
         if workflows:
             from . import diagnostics
 
+            if any(wf.is_deblur(r) for r in design) and matrices:
+                tables.write_rows(
+                    root / "full_length_counts.tsv", wf.full_length(design, matrices)
+                )
             native_hashes = {
                 r["run"]: r["sha256"]
                 for r in diagnostics.fingerprints(design, matrices)
@@ -1082,8 +1213,47 @@ def sensitivity(
             raise ValueError(
                 "ALDEx3 comparison requires a shared region or an explicit feature map"
             )
+        excluded, panel_notes = set(), []
+        if workflows:
+            from . import experiment, presence
+
+            comparison_notes = list(presence.warnings(design, matrices, depth_only))
+            excluded, audit, panel_notes = experiment.common_samples(
+                design, matrices, errors
+            )
+            panel_notes.extend(comparison_notes)
+            extra_tables["comparison_exclusions"] = audit
+            extra_tables["lulu_comparison"] = list(
+                experiment.lulu_results(design, matrices, errors)
+            )
+            if extra_tables["lulu_comparison"]:
+                if not precomputed:
+                    panel_notes.extend(missing or [])
+                for d in sorted({r["dataset"] for r in design if r["role"] == "lulu"}):
+                    n = max(
+                        (
+                            len(matrices.get(r["run"], {}).get("final", {}))
+                            for r in design
+                            if r["dataset"] == d and r["role"] == "choice"
+                        ),
+                        default=0,
+                    )
+                    if n < 10:
+                        panel_notes.append(
+                            f"{d} · LULU compares occurrence patterns across samples. Only {n} samples remain (PROBE warning threshold: 10). See lulu_comparison.tsv."
+                        )
+            if excluded:
+                inventory[:] = [
+                    r
+                    for r in inventory
+                    if (opts.get("dataset_name", "Reads"), r["sample"]) not in excluded
+                ]
+            for note in panel_notes:
+                print(note, file=sys.stderr)
         blocks = {}
         for r in records(folder, "blocks.tsv", "dataset sample block"):
+            if r["sample"] in negatives or (r["dataset"], r["sample"]) in excluded:
+                continue
             key = r["dataset"], r["sample"]
             if key in blocks:
                 raise ValueError("Duplicate biological unit assignment")
@@ -1176,6 +1346,8 @@ def sensitivity(
         sections["study_groups"] = [
             {k: r[k] for k in ("dataset", "sample", "group")}
             for r in records(folder, "groups.tsv", "dataset sample group")
+            if r["sample"] not in negatives
+            and (r["dataset"], r["sample"]) not in excluded
         ]
         if null_splits:
             sections.update(
@@ -1198,9 +1370,12 @@ def sensitivity(
                     da_draws,
                     gamma,
                     include_halves=joint,
+                    estimates_path=root / "effect_estimates.tsv",
+                    excluded=excluded,
                     errors=errors,
                 )
             )
+        uncertainty_views = {}
         if joint:
             from .joint import analyze
 
@@ -1229,10 +1404,16 @@ def sensitivity(
                 extra, joint_warnings = wf.compare(
                     folder, design, matrices, blocks, opts, sections, depth_only, traces
                 )
-                from . import resolution
+                from . import resolution, uncertainty
 
+                comparison = {**sections, **extra}
+                presence.write(folder, root, design, matrices, comparison, depth_only)
+                uncertainty_views["exact"] = uncertainty.build(
+                    root, design, matrices, status, depth_only
+                )
                 merged, notes = resolution.merged(
-                    folder, root, design, matrices, blocks, opts, sections, depth_only
+                    folder, root, design, matrices, blocks, opts, comparison,
+                    depth_only, uncertainty_views,
                 )
                 extra.update(merged)
                 joint_warnings.extend(notes)
@@ -1273,11 +1454,59 @@ def sensitivity(
         sections["blocks"] = [
             dict(dataset=d, sample=s, block=b) for (d, s), b in blocks.items()
         ]
+        owners = {r["run"]: r["workflow"] for r in design} if workflows else {}
         for name, rows in sections.items():
             if rows:
+                if workflows and name in (
+                    "run_status",
+                    "genus_status",
+                    "sample_metrics",
+                    "step_reads",
+                    "counts",
+                    "feature_map",
+                    "count_hashes",
+                ):
+                    rows = (dict(r, workflow=owners[r["run"]]) for r in rows)
                 tables.write_rows(root / (name + ".tsv"), rows)
         if workflows:
             diagnostics.write_matrices(root, sections)
+            diagnostics.write_depths(root, sections)
+        taxonomy_views = {}
+        if workflows:
+            taxonomy_views = taxonomy.analyze(
+                folder, root, design, status, matrices, opts, verified_taxonomy
+            )
+            standard_map = root / "taxonomy_standard.tsv"
+            if standard_map.exists():
+                # Add the single-reference view only after writing the sequence tables.
+                if case:
+                    count = sum(
+                        r["role"] in ("choice", "matched", "half1", "half2")
+                        and not errors.get(r["run"])
+                        for r in design
+                    )
+                    print(
+                        f"Single-reference genus view including controls · up to {count} ALDEx3 fits, "
+                        f"estimated {count * (2 + 3 * da_draws / 1000):.0f} seconds before reuse.",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                single, notes = wf.genus_comparison(
+                    folder,
+                    root,
+                    opts,
+                    design,
+                    blocks,
+                    sections,
+                    {},
+                    errors,
+                    standard_map=standard_map,
+                )
+                for key, rows in single.items():
+                    sections.setdefault(key, []).extend(rows)
+                joint_warnings.extend(notes)
+            if tax_refs and hashes != pipelines.inventory(source):
+                raise ValueError("Taxonomy inputs changed during comparison")
         products = {p.name: reads.fingerprint(p) for p in sorted(root.glob("*.tsv"))}
         if expected and expected["products"] != products:
             raise ValueError("Analytical tables differ from the locked experiment")
@@ -1324,9 +1553,13 @@ def sensitivity(
                 dict(dataset=owners[r["run"]], **r) for r in sections["null_splits"]
             ]
         failed = summary["empty"] + summary["failed"]
-        warnings = []
+        warnings = list(panel_notes)
         if workflows:
             selected = {r["workflow"] for r in design if r["role"] == "choice"}
+            if (root / "dada2_model_warnings.tsv").is_file():
+                warnings.append(
+                    "DADA2 used standard error estimation where adjacent quality bins were unavailable. See dada2_model_warnings.tsv."
+                )
             for row in records(
                 folder, "noise_validation.tsv", "workflow pool outcome status"
             ):
@@ -1374,7 +1607,12 @@ def sensitivity(
             from .joint import report
 
             summary["warnings"] = warnings + joint_warnings
-            return report(root, summary, opts, sections, display_names)
+            result = report(
+                root, summary, opts, sections, display_names, uncertainty_views, taxonomy_views
+            )
+            if workflows and not keep_stages and (root / "stages").is_dir():
+                shutil.rmtree(root / "stages")
+            return result
         summary["warnings"] = warnings
         plot = dict(
             decisions=sections["decisions"],

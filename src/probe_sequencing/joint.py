@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from itertools import combinations
 from statistics import fmean
@@ -58,7 +59,7 @@ def normalize(design, folder):
         seen.add(key)
         rows[run] = config
     for d, c, role in seen:
-        if role == "stress":
+        if role in ("stress", "lulu"):
             if (d, c, "choice") in seen:
                 raise ValueError("Stress run duplicates a main configuration")
             continue
@@ -68,11 +69,18 @@ def normalize(design, folder):
                     "Matched configurations must be distinct from estimation pipelines"
                 )
             continue
-        if (d, c, "choice") not in seen:
+        if (d, c, "choice") not in seen and not (d[1] and (d, c, "matched") in seen):
             raise ValueError(
                 "Every joint control must match a full choice configuration"
             )
     return rows
+
+
+def standard_pair(a, b, step):
+    return "comparison" not in a or {a.get("comparison"), b.get("comparison")} == {
+        "standard",
+        step,
+    }
 
 
 def contrasts(configs):
@@ -1266,8 +1274,251 @@ def sequence_summary(sections, prefix):
     return data
 
 
-def report(root, summary, opts, sections, labels=None):
-    from . import reports
+def missing_cause(missing, groups, configs):
+    """Name a level only when its runs exactly match the nondetections."""
+    absent, partial = [], []
+    for workflow, indices in groups.items():
+        lost = missing.intersection(indices)
+        if not lost:
+            continue
+        if len(lost) == len(indices):
+            absent.append(workflow)
+            continue
+        levels = []
+        for key in configs[indices[0]]:
+            level = configs[min(lost)][key]
+            if lost == {i for i in indices if configs[i][key] == level}:
+                name = {
+                    "minsize": "minimum abundance",
+                    "pool": "pooling",
+                    "max_ee": "expected-error limit",
+                    "identity": "clustering identity",
+                }.get(key, key.replace("_", " "))
+                levels.append(f"{workflow} {name} {level[1]}")
+        partial.append(
+            "not detected with " + levels[0] if len(levels) == 1 else "several settings"
+        )
+    causes = ["not detected by " + ", ".join(absent)] if absent else []
+    if partial:
+        causes.append(partial[0] if len(partial) == 1 else "several settings")
+    return " · ".join(causes)
+
+
+def descriptive_view(data, runs, counts, options, traces, extra=()):
+    """Estimate variation inside each sample before averaging over samples."""
+    import numpy as np
+
+    groups = {w: [] for w in data["workflows"]}
+    for i, run in enumerate(runs):
+        groups[run["workflow"]].append(i)
+    configs = [options[r["run"]] for r in runs]
+    pairs = defaultdict(list)
+    all_runs = [*runs, *extra]
+    for workflow in groups:
+        indices = [i for i, r in enumerate(all_runs) if r["workflow"] == workflow]
+        for key, i, j in contrasts([options[all_runs[i]["run"]] for i in indices]):
+            a, b = indices[i], indices[j]
+            if standard_pair(all_runs[a], all_runs[b], key):
+                pairs[workflow, key].append((a, b))
+    settings = []
+    for (workflow, key), matches in pairs.items():
+        levels = sorted(
+            {options[all_runs[i]["run"]][key] for pair in matches for i in pair}
+        )
+        methods = {m for m, _ in levels}
+        labels = [v if len(methods) == 1 else f"{m} {v}" for m, v in levels]
+        settings.append([workflow, key, labels])
+
+    def causes(present, deltas, sample):
+        answer = {}
+        for feature, found in present.items():
+            if not found.all():
+                missing = set(np.flatnonzero(~found))
+                answer[feature] = missing_cause(missing, groups, configs)
+                evidence = traces.get((sample, feature), set())
+                if len(evidence) == 1 and "not detected" not in evidence:
+                    answer[feature] += " · " + next(iter(evidence))
+            elif deltas and any(delta[feature] for delta in deltas):
+                answer[feature] = max(
+                    range(len(deltas)), key=lambda k: deltas[k][feature]
+                )
+        return answer
+
+    def sampling(p, depth):
+        return p * (1 - p) / depth
+
+    samples, aggregate, detected = {}, defaultdict(list), {}
+    sums = [Counter() for _ in settings]
+    workflow_depths = []
+    for sample, rows in data["samples"].items():
+        columns = [counts[r["run"]][sample] for r in runs]
+        depth = np.array([sum(c.values()) for c in columns])
+        if not depth.all():
+            return
+        features = [row[0] for row in rows]
+        values = np.array([[c[f] for f in features] for c in columns]) / depth[:, None]
+        means = np.array([values[ix].mean(axis=0) for ix in groups.values()])
+        within = np.array([values[ix].var(axis=0) for ix in groups.values()])
+        depths = np.array([depth[ix].mean() for ix in groups.values()])
+        workflow_depths.append(depths)
+        present = dict(zip(features, values.T > 0))
+        for f, mask in present.items():
+            detected.setdefault(f, np.zeros(len(runs), dtype=bool))[:] |= mask
+        deltas, changes = [], []
+        compare = values
+        if extra:
+            all_columns = [counts[r["run"]][sample] for r in all_runs]
+            features = sorted(set().union(*all_columns))
+            compare = np.array(
+                [[c[f] for f in features] for c in all_columns], dtype=float
+            )
+            compare /= compare.sum(axis=1, keepdims=True)
+        for total, matches in zip(sums, pairs.values()):
+            delta = sum(abs(compare[a] - compare[b]) for a, b in matches) / len(matches)
+            changes.append(float(50 * delta.sum()))
+            deltas.append(Counter(dict(zip(features, delta))))
+            total.update(deltas[-1])
+        samples[sample] = dict(
+            depth=float(depths.mean()),
+            workflowDepth=depths.tolist(),
+            changes=changes,
+            causes=causes(present, deltas, sample),
+        )
+        for i, row in enumerate(rows):
+            mean, sd = row[2][:2]
+            vs = [
+                sampling(mean, depths.mean()),
+                means[:, i].var(),
+                *within[:, i],
+                *sampling(means[:, i], depths),
+            ]
+            row.append(np.sqrt(vs).tolist())
+            aggregate[row[0]].append([mean, sd**2, *means[:, i], *vs])
+
+    n, w = len(samples), len(groups)
+    averaged = []
+    for feature, cells in aggregate.items():
+        # Implicit zeros contribute to every denominator, including sample variance.
+        values = np.asarray(cells)
+        average = values.sum(axis=0) / n
+        sample_var = (
+            ((values[:, 0] - average[0]) ** 2).sum()
+            + (n - len(cells)) * average[0] ** 2
+        ) / n
+        averaged.append(
+            [
+                feature,
+                float(average[0]),
+                math.sqrt(average[1]),
+                average[2 : 2 + w].tolist(),
+                np.sqrt(average[2 + w :]).tolist(),
+                math.sqrt(sample_var),
+            ]
+        )
+    depths = np.array(workflow_depths)
+    data.update(
+        average=dict(
+            rows=averaged,
+            causes=causes(detected, sums, None),
+            changes=[fmean(c) for c in zip(*(s["changes"] for s in samples.values()))],
+            depth=float(1 / np.mean(1 / depths.mean(axis=1))),
+            workflowDepth=(1 / np.mean(1 / depths, axis=0)).tolist(),
+        ),
+        comparisons=samples,
+        settings=settings,
+        sizes=[len(ix) for ix in groups.values()],
+    )
+
+
+def descriptive_data(root, detail, sections):
+    """Keep original analytical tables intact, including controls and mocks."""
+    from . import effects, report_limits
+
+    options = defaultdict(dict)
+    for r in sections.get("pipeline_options", []):
+        options[r["run"]][r["step"]] = (r["method"], r["setting"])
+    report_limits.pipeline_names(detail["uncertainty"], sections["design"], options)
+    mocks = {
+        r["sample"]
+        for k in ("mock_accuracy", "mock_distances")
+        for r in sections.get(k, [])
+    }
+    mocks.update(
+        s
+        for samples in detail["sample_depths"].values()
+        for s in samples
+        if re.search(r"(?:^|[_. -])mock(?:[0-9]*|community)(?:$|[_. -])", s, re.I)
+    )
+    for prefix, filename, genus in [
+        ("", "counts.tsv", False),
+        ("merged_", "merged_counts.tsv", False),
+        ("", "genus_counts.tsv", True),
+    ]:
+        datasets = {
+            d: data
+            for d, data in detail[prefix + "sequences"].items()
+            if d.endswith(" · genus") == genus
+        }
+        if not datasets or not (root / filename).is_file():
+            continue
+        runs = defaultdict(list)
+        extras = defaultdict(list)
+        for r in detail["runs"]:
+            if (
+                r["dataset"] in datasets
+                and r["role"] in ("choice", "matched")
+                and r["status"] == "finished"
+            ):
+                (runs if r["role"] == "choice" else extras)[r["dataset"]].append(r)
+        ids = {
+            r["run"]
+            for by_dataset in (runs, extras)
+            for rows in by_dataset.values()
+            for r in rows
+        }
+        counts = defaultdict(lambda: defaultdict(Counter))
+        for r in tables.rows(root / filename):
+            if (
+                r["run"] in ids
+                and r["sample"] not in mocks
+                and r.get("stage", "final") == "final"
+                and r["feature"] not in spread.RESERVED
+                and float(r["count"]) > 0
+            ):
+                counts[r["run"]][r["sample"]][r["feature"]] += float(r["count"])
+        for d, data in datasets.items():
+            excluded = sorted(mocks.intersection(data["samples"]))
+            data["excluded"] = excluded
+            for sample in excluded:
+                del data["samples"][sample]
+            traces = defaultdict(set)
+            if not prefix and not genus:
+                for row in sections.get("read_fates", []):
+                    if row["dataset"] != d or row["sample"] in mocks:
+                        continue
+                    fate = row["fate"]
+                    cause = (
+                        "merged into another sequence"
+                        if fate == "merged"
+                        else "removed at " + row["step"]
+                        if fate == "removed"
+                        else "not detected"
+                    )
+                    for sample in (None, row["sample"]):
+                        traces[sample, row["feature"]].add(cause)
+            if runs[d] and data["samples"]:
+                descriptive_view(data, runs[d], counts, options, traces, extras[d])
+                if "average" in data:
+                    data["diversity"] = effects.diversity(
+                        runs[d], data["samples"], counts
+                    )
+                    data["retention"] = effects.retention(
+                        runs[d], data["samples"], sections
+                    )
+
+
+def report(root, summary, opts, sections, labels=None, uncertainty_views=None, taxonomy_views=None):
+    from . import report_limits, reports
 
     summary["pipelines"] = sum(r["role"] == "choice" for r in sections["design"])
     summary["matched_runs"] = sum(r["role"] == "matched" for r in sections["design"])
@@ -1358,6 +1609,11 @@ def report(root, summary, opts, sections, labels=None):
                 for r in (sorted(items, key=lambda x: -x[key]) if key else items)[:100]
             ]
     if opts.get("workflows"):
+        from . import presence
+
+        detail["presence"] = presence.report_data(root, sections["design"])
+        detail["uncertainty"] = uncertainty_views or {}
+        detail["taxonomy"] = taxonomy_views or {}
         detail["sample_depths"] = defaultdict(dict)
         for row in sections.get("sample_depth", []):
             detail["sample_depths"][row["dataset"]][row["sample"]] = [
@@ -1451,6 +1707,7 @@ def report(root, summary, opts, sections, labels=None):
                 workflow=r["workflow"],
                 role=r["role"],
                 baseline=r.get("baseline", False),
+                **({"comparison": r["comparison"]} if "comparison" in r else {}),
                 reason_for_choice=r.get("reason", ""),
                 configuration=r["configuration"],
                 **{k: v for k, v in status.items() if k != "run"},
@@ -1476,6 +1733,8 @@ def report(root, summary, opts, sections, labels=None):
                         "unclassified": sum(r["unassigned"] or 0 for r in samples),
                     }
                 )
+        descriptive_data(root, detail, sections)
+        report_limits.apply(detail)
         detail["stable"] = [
             r
             for r in sections.get("conclusions", [])
@@ -1484,7 +1743,7 @@ def report(root, summary, opts, sections, labels=None):
         return reports.save(
             root,
             "joint",
-            "Which workflow choices changed the result?",
+            "Sequence variation across workflows",
             summary,
             {},
             [

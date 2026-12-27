@@ -1,8 +1,70 @@
 """Assess the same two-group contrast across final choice matrices."""
 
+import json
 from collections import Counter, defaultdict
 
 from . import aldex, spread, tables
+
+INTERVAL_FIELDS = (
+    "mc_effect_sd",
+    "lower_95",
+    "upper_95",
+    "effect",
+    "var_samples",
+    "var_counts",
+    "var_scale",
+)
+ESTIMATE_FIELDS = ("mean_log2_effect", "mean_hc3_se", *INTERVAL_FIELDS, "p", "p_adj_bh")
+
+
+def estimate_rows(panel, case, control, settings, groups, draws, gamma):
+    """Expand the union of detected features separately for each dataset."""
+    for dataset, runs in panel.items():
+        features = sorted(set().union(*(present for _, present, _, _ in runs)))
+        sizes = Counter(groups[dataset].values())
+        metadata = dict(
+            draws=draws,
+            gamma=gamma,
+            case_samples=sizes[case],
+            control_samples=sizes[control],
+        )
+        for row, present, results, reason in runs:
+            lookup = {r["feature"]: r for r in results}
+            config = settings.get(row["run"]) or json.loads(
+                row.get("configuration") or "{}"
+            )
+            if not config:
+                config = {row["step"]: [row["tool"], row["setting"]]}
+            base = dict(
+                dataset=dataset,
+                workflow=row.get("workflow") or row["tool"],
+                run=row["run"],
+                settings=json.dumps(config, sort_keys=True, separators=(",", ":")),
+                case=case,
+                control=control,
+            )
+            for feature in features:
+                result = lookup.get(feature, {})
+                if feature not in present:
+                    status, note = "not detected", ""
+                elif any(result.get(key, "") == "" for key in ESTIMATE_FIELDS):
+                    status, note = (
+                        "can't be compared",
+                        reason or "Incomplete ALDEx3 estimate",
+                    )
+                else:
+                    status, note = "estimated", ""
+                values = {
+                    k: result[k] if status == "estimated" else ""
+                    for k in ESTIMATE_FIELDS
+                }
+                values["q"] = values.pop("p_adj_bh")
+                values.update(
+                    {k: v if status == "estimated" else "" for k, v in metadata.items()}
+                )
+                yield dict(
+                    **base, feature=feature, status=status, reason=note, **values
+                )
 
 
 def compare(
@@ -17,10 +79,19 @@ def compare(
     gamma,
     include_halves=False,
     errors=None,
+    excluded=(),
+    estimates_path=None,
 ):
+    from .cleanup import negative_samples
+
+    negatives = (
+        negative_samples(folder) if any(r.get("workflow") for r in design) else set()
+    )
     groups, pairs = defaultdict(dict), defaultdict(dict)
     for r in tables.rows(folder / "groups.tsv", ["dataset", "sample", "group"]):
         d, s, group = r["dataset"], r["sample"], r["group"]
+        if s in negatives or (d, s) in excluded:
+            continue
         if not s or s in groups[d] or group not in (case, control):
             raise ValueError(
                 "Use one row per sample with the requested group labels in groups.tsv"
@@ -28,11 +99,15 @@ def compare(
         groups[d][s] = group
         if r.get("pair"):
             pairs[d][s] = r["pair"]
+    insufficient = set()
     for d in {r["dataset"] for r in design}:
         if (
             set(groups[d].values()) != {case, control}
             or min(Counter(groups[d].values()).values()) < 2
         ):
+            if any(dataset == d for dataset, _ in excluded):
+                insufficient.add(d)
+                continue
             raise ValueError(f"{d} requires at least two biological samples per group")
         if pairs[d] and pairs[d].keys() != groups[d].keys():
             raise ValueError("Provide all pair identifiers or none")
@@ -47,6 +122,7 @@ def compare(
     failed, empty, detected = Counter(), Counter(), Counter()
     by_feature = defaultdict(list)
     cache = {}
+    panel = defaultdict(list)
     for row in design:
         if row["role"] != "choice" and not (
             include_halves and row["role"] in ("half1", "half2", "matched")
@@ -58,7 +134,7 @@ def compare(
         counts[d] += int(row["role"] == "choice")
         x = {} if errors and errors.get(run) else matrices.get(run, {}).get("final", {})
         names = sorted(groups[d])
-        if x and set(names) != x.keys():
+        if x and set(names) != x.keys() and d not in insufficient:
             raise ValueError(f"groups.tsv must match final samples for {run}")
         base = dict(
             dataset=d,
@@ -70,6 +146,8 @@ def compare(
             role=row["role"],
         )
         reason = ""
+        features = []
+        results = []
         if not x:
             reason = (errors or {}).get(run) or "Missing final matrix"
             failed[d] += int(row["role"] == "choice")
@@ -83,11 +161,14 @@ def compare(
             features = sorted(
                 {
                     f
-                    for r in x.values()
-                    for f, v in r.items()
+                    for sample in x.values()
+                    for f, v in sample.items()
                     if v and f not in spread.RESERVED
                 }
             )
+            if d in insufficient:
+                reason = "Fewer than two samples per group after PROBE exclusions"
+        if not reason:
             # Presence comes from the final counts even when the statistical fit fails.
             if row["role"] == "choice":
                 detected.update((d, f) for f in features)
@@ -114,11 +195,31 @@ def compare(
                     cache[key] = ([], str(exc).splitlines()[0][:300])
             results, reason = cache[key]
             for result in results:
-                effects.append({**base, **result})
+                # Preserve the existing pipeline_effects.tsv schema.
+                effects.append(
+                    {
+                        **base,
+                        **{k: v for k, v in result.items() if k not in INTERVAL_FIELDS},
+                    }
+                )
                 if row["role"] == "choice":
                     by_feature[d, result["feature"]].append(result)
+        if estimates_path and row["role"] == "choice" and features:
+            panel[d].append((row, set(features), results, reason))
         status.append(
             dict(**base, status="skipped" if reason else "tested", reason=reason)
+        )
+    if panel:
+        from . import joint
+
+        settings = (
+            joint.normalize(design, folder)
+            if include_halves and (folder / "choices.tsv").is_file()
+            else {}
+        )
+        tables.write_rows(
+            estimates_path,
+            estimate_rows(panel, case, control, settings, groups, draws, gamma),
         )
     summary = []
     for (d, feature), present in sorted(detected.items()):

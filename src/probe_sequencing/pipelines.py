@@ -129,5 +129,7 @@ def replay(directory, output, inputs=None):
         inputs=inputs,
         expected=lock,
         verified_genus=genus_map,
+        verified_taxonomy=directory / "taxonomy_assignments.tsv"
+        if "taxonomy_assignments.tsv" in lock["products"] else None,
         **lock["options"],
     )

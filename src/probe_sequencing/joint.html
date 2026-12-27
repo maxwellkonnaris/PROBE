@@ -181,43 +181,288 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 .seqTrack .sdBar{height:2px;background:#506070}
 @media(min-width:900px){.workflow main{max-width:1200px;width:96%}#matrix .controls{grid-template-columns:1.45fr .85fr 1.2fr 1.32fr .53fr 1.2fr}}
 @media(max-width:700px){#matrixScale i{width:90px}#matrixGrid.vertical tr>th:first-child{min-width:112px;width:112px}}
+
+body.workflow{background:white;color:#172735}
+.workflow main{max-width:1100px;width:94%;margin:0 auto 48px}
+.workflow header{background:white;color:#305368;border-bottom:1px solid #d5dfe5;padding:12px max(3%,calc((100% - 1100px)/2))}
+.workflow main>section,.workflow main>#limits{border:0;border-radius:0;border-bottom:1px solid #d8e1e6;margin:0;padding:24px 0}
+.workflow #intro{display:block}
+.workflow #studyStats{display:flex;flex-wrap:wrap;gap:16px 36px;justify-content:start;margin:14px 0}
+.workflow #studyStats strong{font-size:19px}
+.workflow main>section h2,.workflow #matrix h1,.workflow #limits summary{font-size:clamp(19px,2.4vw,24px);letter-spacing:-.02em;font-weight:650;color:#172735}
+.workflow #intro .controls,#consistency .controls{display:flex;gap:10px 18px;align-items:end;flex-wrap:wrap;margin:14px 0}
+.workflow #intro label,#consistency label{min-width:0;margin:0}
+#consistency input{width:100px;padding:7px 9px}
+#consistency input:invalid{border-color:#ad4022}
+#cutWarning{color:#9f3316}
+.workflow #results #figure{border:0;margin:14px auto 0;padding:0;max-width:940px}
+.workflow #results #saveFigure{background:white;color:#214d69;border:1px solid #96abba}
+.workflow .caption{font-size:14px;line-height:1.55;color:#405769;margin:12px 0 0;max-width:95ch}
+.workflow :is(#groupsTable,#dependentTable,#settingRows) td{padding:10px;font-size:14px}
+.workflow :is(#groupsTable,#dependentTable,#settingRows) th{background:#eff4f7;color:#2b465a}
+#groupsTable :is(td,th):nth-last-child(-n+2),#dependentTable :is(td,th):not(:first-child,:last-child),#settingRows :is(td,th):last-child{text-align:right}
+#groupsTable td:nth-child(2),#settingRows td:nth-child(2),#dependentTable td:last-child{white-space:normal;min-width:185px}
+#groupsTable svg{vertical-align:middle;margin-right:6px}
+.workflow #sequences {padding-top:18px}
+#settingRows{max-height:none}
+#dependentTable:empty,#settingRows:empty{display:none}
+@media(max-width:600px){.workflow #intro .controls label{display:grid;grid-template-columns:1fr;width:100%;gap:4px}#consistency input{width:80px}.workflow #consistency .controls{gap:10px}.workflow main>section{padding:18px 0}.workflow #studyStats>div{flex:1 1 35%}}
+#dependentTable{max-height:none}
+#dependentTable td:first-child{max-width:300px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:650px){
+ #groupsTable table,#groupsTable thead,#groupsTable tbody{display:block}
+ #groupsTable tr{display:grid;grid-template-columns:minmax(0,1fr) 72px 78px;border-bottom:1px solid #dce4e9}
+ .workflow #groupsTable :is(td,th){font-size:13px;min-width:0;border:none;white-space:normal;padding:7px 2px}
+ #groupsTable th:nth-child(2){display:none}
+ #groupsTable tbody td:nth-child(2){grid-column:1/-1;grid-row:2;color:#455c69;padding:0 2px 9px 24px}
+ #groupsTable td:nth-child(1){display:flex;align-items:center;overflow-wrap:anywhere}
+ #groupsTable svg{flex-shrink:0;margin-right:1px}
+ #dependentTable :is(td,th):first-child{position:sticky;left:0;background:#fff;max-width:124px;min-width:105px;border-right:1px solid #dae3e8}
+ #dependentTable th:first-child{z-index:2}
+}
+#resultsSummary #paragraph{margin:12px 0 0;line-height:1.55}
+#paragraph p{margin:5px 0}
+#readFlow td:nth-child(2){white-space:normal;min-width:210px}
+#readFlow td:last-child{font-weight:650}
+.workflow :is(#spreadRows,#readFlow,#rankRows,#diversityRows) :is(td,th):not(:first-child){text-align:right}
+#readFlow td:nth-child(2),#readFlow th:nth-child(2){text-align:left!important}
+#spreadPlot svg,#ordination svg,#workflowPlots svg{display:block;height:auto;width:100%;margin:12px auto}
+#spreadPlot svg,#ordination svg{max-width:820px}
+#workflowPlots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:18px}
+#workflowPlots>div{min-width:0}
+#workflowPlots .caption{margin:0}
+#rankGrid{max-height:490px}
+#rankGrid table{width:auto}
+#rankGrid th{font-weight:500;z-index:1}
+#rankGrid.dense thead th:not(:first-child){writing-mode:vertical-rl;max-height:175px}
+#rankGrid tr>:first-child,#diversityRows tr>:first-child{position:sticky;left:0;background:white;z-index:1}
+#rankGrid thead th:first-child,#diversityRows thead th:first-child{z-index:2}
+#rankGrid td{font-size:13px;text-align:center;border:1px solid white;min-width:60px}
+#rankGrid.dense td{min-width:26px;padding:4px;height:26px}
+#pointKey{display:flex;flex-wrap:wrap;gap:5px 16px;font-size:13px;max-height:135px;overflow:auto}
+#pointKey i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+#showDependent{padding:8px 14px;background:white;border:1px solid #a4b6c0;color:#214d69;font:inherit;border-radius:6px;margin:10px 0;cursor:pointer}
+#dependentTable td:last-child{min-width:215px}
+#ordinalHint{font-size:13px}
+@media(max-width:650px){.workflow :is(#spreadRows,#readFlow,#rankRows,#diversityRows) :is(td,th){font-size:13px;padding:6px}#readFlow td:nth-child(2){min-width:130px}}
+#presence .controls{display:flex;flex-wrap:wrap;gap:10px 16px;margin:15px 0}
+#presence .controls label{display:grid;max-width:100%;min-width:0;gap:4px}
+#presence :is(input,select){min-width:0;max-width:100%;padding:7px}
+#presence .pairBars{display:grid;grid-template-columns:minmax(100px,1.2fr) 1fr 1fr;gap:10px 14px;align-items:center;margin:20px 0}
+#presence .pairBars span{overflow-wrap:anywhere;font-size:14px}
+#presence .pairBars i{display:block;height:9px;margin:3px 0;background:#28698b}
+#presence .pairBars span:nth-child(3n) i{background:#b85620}
+#presence :is(td,th){text-align:right}
+#presence :is(td,th):first-child,#presence .expanded td{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:130px;max-width:280px}
+#presence th button{border:0;background:none;color:inherit;padding:0;font:inherit;cursor:pointer}
+#presenceRows tbody tr:not(.expanded){cursor:pointer}
+#presenceRows tbody tr:hover,#presenceRows tbody tr:focus,#presenceRows .expanded{background:#eef5f8}
+#presenceRows .expanded td{white-space:pre-line}
+#presenceRows{max-height:520px}
+#uncertainty .controls{margin:14px 0;align-items:end}
+#uncertainty .controls label{min-width:0;max-width:100%}
+#uncertainty .controls :is(input,select){max-width:100%;min-width:0;width:100%}
+#uFeatureLabel{flex:1 1 210px}
+#uncertainty button{cursor:pointer;border:1px solid #9cb2be;border-radius:6px;background:white;color:#214d69;font:inherit;padding:6px 14px}
+#uncertainty button:disabled{opacity:.42;cursor:default}
+#uncertainty button:focus-visible,#uncertainty input:focus-visible{outline:3px solid #297594}
+#taxonomy .controls{display:flex;gap:12px;flex-wrap:wrap}
+#taxonomy select{max-width:min(78vw,620px)}
+#taxonomy .wrap{margin:12px 0 20px}
+#taxonomy :is(th,td):not(:first-child){text-align:right}
+#taxTable{max-height:410px}
+#taxTable button{border:none;background:none;font:inherit;color:#225a80;text-align:left;cursor:pointer;text-decoration:underline}
+#taxTable tr{cursor:pointer}
+#taxTable .taxDetail{cursor:auto;overflow-wrap:anywhere;white-space:normal;background:#f3f7fa}
+#taxBars>div{display:grid;grid-template-columns:minmax(105px,28%) 1fr;align-items:center;gap:12px;font-size:14px;margin:6px 0}
+#taxBars span{overflow-wrap:anywhere}
+#taxBars .uStack{margin:0;height:17px;background:#f0f3f5;font-size:12px}
+#taxKey{margin:25px 0 12px}
+#uStage{padding:16px 0;border-block:1px solid #d8e1e6}
+#uStage h3{margin:0;font-size:17px}
+#uStage .figureHead{gap:8px;justify-content:flex-start}
+#uStep{margin-right:auto}
+#uText{max-width:95ch}
+#uPlot{overflow:auto;max-height:510px;margin-top:16px}
+.uLine{display:grid;grid-template-columns:minmax(185px,1fr) minmax(190px,2fr) 216px;align-items:center;gap:18px;font-size:14px;min-height:31px;border-bottom:1px solid #edf1f3}
+.uLine>span:first-child{overflow-wrap:anywhere}
+.uLine>span:last-child{text-align:right}
+.uTrack{position:relative;height:24px;margin:0 14px}
+.uLine svg{width:100%;height:24px;display:block;overflow:visible}
+.uTicks span{position:absolute;transform:translateX(-50%);font-size:12px;color:#3d566b}
+.uTicks{margin-top:6px}
+.uLine.uAxis{border:0;text-align:center;font-size:13px}
+.uStack{display:flex;height:26px;margin:12px 0}
+.uKey{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px}
+.uKey i{display:inline-block;width:11px;height:11px;margin-right:6px}
+.uLabel{cursor:help;padding:4px 0}
+.uLabel:focus-visible{outline:2px solid #297594}
+.uLabel small{display:none;color:#334b5c;font-size:12px}
+.uLabel:is(:focus,:hover) small{display:block}
+.uLabel b{display:block;font-size:12px}
+#uPlot table{max-width:440px;min-width:0}
+#uProjection{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#uMultiplier{width:min(340px,70vw);accent-color:#296d8c}
+#uTable :is(th,td){text-align:right}
+#uTable :is(th,td):first-child{text-align:left;min-width:148px;max-width:180px;position:sticky;left:0;background:#f1f6f9}
+#uTable th:first-child{z-index:2}
+#uTable tbody button{max-width:155px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;vertical-align:middle}
+#uTable th button{white-space:normal;min-width:70px}
+#uTable th:last-child button{min-width:90px}
+#uTable button{padding:0;border:0;background:none;text-align:inherit;overflow-wrap:anywhere}
+#uTable tr[aria-current=true],#uTable tr[aria-current=true] td:first-child{background:#dbeef8}
+@media(max-width:740px){
+ .uLine{grid-template-columns:1fr auto;gap:2px 10px;padding:4px 0;font-size:13px}
+ .uLine .uTrack{grid-column:1/-1;grid-row:2;margin:0 24px}
+ .uLine.uAxis .uTrack{grid-row:1}
+ .uLine.uAxis strong{grid-column:1/-1}
+ #uncertainty .controls label{flex:1 1 140px}
+ #uStep{width:100%}
+}
 </style>
 <header id="head"></header>
 <main>
 <section class="intro" id="intro">
 
 <div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label><label id="workflowLabel" style="display:none">Breakdown<select id="workflow"></select></label></div>
-<div id="studyStats" hidden></div><p id="study"></p><p id="designNote" hidden></p>
+<p id="previewNotes" class="caption"></p><div id="studyStats" hidden></div><p id="study"></p><p id="designNote" hidden></p>
 <div id="shareIntro">
 
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
 
 <p id="scope" class="small"></p></div></section>
+<div id="comparisonWarnings" hidden></div>
+<section id="resultsSummary" hidden><h2>Results summary</h2>
+<div id="paragraph" aria-live="polite"></div><p id="summaryScope" class="caption"></p></section>
+<section id="retentionSection" hidden><h2>Read retention</h2>
+<div class="wrap" id="readFlow"></div><p class="caption" id="retentionCaption"></p></section>
+<section id="variationSection" hidden><h2>Sources of variation</h2>
+<div class="wrap" id="spreadRows"></div><div id="spreadPlot"></div>
+<p class="caption" id="spreadCaption"></p></section>
+<section id="consistency" hidden>
+<h2 id="consistencyTitle"></h2>
+<div class="controls">
+<label>Mean cutoff (%)<input id="meanCut" type="number" value="0.1" min="0" max="100" step="any" required></label>
+<label>Lower SD (%)<input id="lowCut" type="number" value="10" min="0" step="any" required></label>
+<label>Upper SD (%)<input id="highCut" type="number" value="25" min="0" step="any" required></label>
+</div>
+<p id="cutWarning" role="alert" hidden>Mean must be between 0 and 100%. SD cutoffs must be nonnegative and in increasing order.</p>
+
+<h3>Table 1. Sequence groups</h3><div id="groupsTable" class="wrap"></div>
+<p class="caption" id="groupCaption"></p>
+</section>
+<section id="results" hidden>
+<div class="figureHead"><h2>Variation in relative abundance by sequence</h2><button id="saveFigure">Download SVG</button></div>
+<div id="figure"></div><p class="caption" id="legend"></p>
+<div id="workflowPlots"></div>
+</section>
+<section id="settingsEffect" hidden><h2>Effect of each setting</h2>
+<div class="wrap" id="settingRows"></div><p class="caption" id="settingNote"></p></section>
+<section id="diversity" hidden>
+<div class="figureHead"><h2>Diversity</h2>
+<label>Measure<select id="diversityMeasure"><option>Observed sequences</option><option>Shannon index</option></select></label></div>
+<div class="wrap" id="diversityRows"></div><p class="caption" id="diversityNote"></p>
+</section>
+<section id="agreement" hidden>
+<h2 id="agreementTitle">Agreement between pipelines</h2>
+<div id="correlations">
+<div class="wrap" id="rankRows"></div>
+<label>Rank agreement<select id="rankMetric"><option>Observed sequences</option><option>Shannon index</option><option>Bray–Curtis distances</option></select></label>
+<div class="wrap" id="rankGrid"></div><p class="caption" id="rankCaption"></p>
+<details id="distanceRatios"><summary>Bray–Curtis differences by sample pair</summary><button id="ratioBack">Previous</button> <span id="ratioCount" aria-live="polite"></span> <button id="ratioNext">Next</button><div class="wrap" id="ratioRows"></div></details>
+</div>
+<p id="rankUnavailable" class="caption"></p>
+<div class="figureHead"><h3>Principal coordinates of Bray–Curtis distances</h3>
+<label>Color by<select id="pointColor"><option>Workflow</option><option>Sample</option></select></label></div>
+<div id="ordination"></div><div id="pointKey"></div><p id="ordinationCaption" class="caption"></p>
+</section>
+<section id="dependent" hidden><h2 id="dependentTitle"></h2>
+<h3>Table 2. Estimated relative abundance by workflow</h3>
+<div class="wrap" id="dependentTable"></div><button hidden id="showDependent" aria-controls="dependentTable"></button><p class="caption" id="dependentNote"></p></section>
+<section id="taxonomy" hidden>
+<h2>Taxonomy and genus</h2>
+<p id="taxNotice" class="caption"></p>
+<div id="taxContent">
+<div class="controls">
+<label>Rank<select id="taxRank"><option value="genus">Genus</option><option value="family">Family</option><option value="phylum">Phylum</option></select></label>
+<label>Bootstrap cutoff<select id="taxCut"></select></label></div>
+<div id="taxSummary" class="wrap"></div>
+<div id="taxPairPanel"><label>Database pair<select id="taxPair"></select></label>
+<div class="wrap" id="taxGroups"></div><p id="taxChanged" class="caption"></p></div>
+<div id="taxKey" class="uKey"></div><div id="taxBars"></div>
+<p class="caption" id="taxBarNote"></p>
+<label>Search names<input type="search" id="taxSearch"></label>
+<p class="caption" id="taxCount"></p>
+<div id="taxTable" class="wrap"></div>
+<p class="caption">A database difference is not an error. The true composition is unknown.</p>
+</div></section>
+<section id="uncertainty" hidden>
+<h2>Uncertainty of one feature</h2>
+<div class="controls">
+<label>Sequences<select id="uResolution"><option value="merged">Merged at 97%</option><option value="exact">Exact sequences</option></select></label>
+<label>Measure<select id="uMode"><option value="effect">Log2 fold change</option><option value="abundance">Estimated relative abundance</option></select></label>
+<label>Sample<select id="uSample"></select></label>
+<label>Search features<input id="uSearch" type="search"></label>
+<label id="uFeatureLabel">Feature<select id="uFeature"></select></label>
+</div>
+<p class="caption" id="uShowing"></p>
+<div id="uStage">
+<div class="figureHead"><h3 id="uStep"></h3><button id="uBack">Back</button><button id="uNext">Next</button></div>
+<p id="uText" aria-live="polite"></p>
+<div id="uProjection" hidden><label for="uMultiplier" id="uScaleLabel"></label>
+<input type="range" id="uMultiplier" min="1" max="20" value="1" step="1"><output for="uMultiplier" id="uFactor"></output></div>
+<div class="controls" id="uColorControls" hidden>
+<label>Workflow<select id="uWorkflow"></select></label>
+<label>Color by setting<select id="uSetting"></select></label></div>
+<div id="uPlot"></div><p id="uCaption" class="caption"></p></div>
+<p class="caption" id="uLimits"></p>
+<p id="uSummary"></p><div class="wrap" id="uTable"></div>
+</section>
+<section id="presence" hidden>
+<h2>Which pipelines find each feature</h2>
+<div class="controls">
+<label>Sequences<select id="presenceResolution"><option value="merged">Merged at 97%</option><option value="exact">Exact sequences</option></select></label>
+<label>Summary<select id="presenceVersion"><option value="any">Any setting</option><option value="standard">Standard settings only</option></select></label>
+</div>
+<p class="caption" id="presenceNote"></p>
+<div class="wrap" id="presenceGroups"></div>
+<div class="pairBars" id="presenceBars"></div>
+<h3>Finished main pipelines by feature</h3>
+<p class="caption" id="presenceStatus"></p>
+<div class="controls">
+<label>Feature<input type="search" id="presenceSearch"></label>
+<label>Group<select id="presenceGroup"></select></label>
+<label>Found by<select id="presenceFound"></select></label>
+<label>Not found by<select id="presenceAbsent"></select></label>
+</div>
+<div id="presenceCount" aria-live="polite"></div>
+<div class="wrap" id="presenceRows"></div>
+</section>
 <section id="matrix" hidden>
-<div class="figureHead"><h1>All samples at a glance</h1><button id="saveMatrix">Download SVG</button></div>
-<p class="small">Number = average across pipelines. Color = how much the pipelines disagree. This SD is not a standard error.</p>
+<div class="figureHead"><h1>Relative abundance by sample</h1><button id="saveMatrix">Download SVG</button></div>
+
 <div class="controls">
 <label>Number<select id="matrixMetric"><option value="2">Estimated relative abundance</option><option value="1">Sampled count</option></select></label>
 <label>Color<select id="matrixColor"><option value="1">SD</option><option value="2">SD / mean</option></select></label>
 <label id="matrixResolution">Sequences<select id="matrixView"><option value="0">Counted separately</option><option value="1">Merged at 97%</option></select></label>
-<label>Sort rows<select id="matrixSort"><option value="mean">Highest mean</option><option value="sd">Largest SD in any sample</option></select></label>
+<label>Sort rows<select id="matrixSort"><option value="dependent">Dependent first</option><option value="mean">Highest mean</option><option value="sd">Largest SD in any sample</option></select></label>
 <label>Show<select id="matrixLimit"><option>20</option><option>50</option><option>100</option></select></label>
 <label>Search all sequences<input id="matrixSearch" type="search" placeholder="Sequence ID or name"></label>
 </div>
 <div class="figureHead small"><span id="matrixCount"></span><span id="matrixScale"></span></div>
 <div id="matrixGrid" class="wrap" tabindex="0" aria-label="Sequence means by sample"></div>
-<p class="small" id="matrixFoot">* at least one workflow never reports it, so the mean hides a split.</p>
+<p class="caption" id="matrixCaption"></p><p class="small" id="matrixFoot">* at least one workflow never reports it, so the mean hides a split.</p>
 <p class="small" id="matrixMissing" hidden>Gray means no pipeline reported the sequence in that sample.</p>
 <div id="matrixTip" role="tooltip" hidden></div>
 </section>
 <section id="sequences" hidden>
-<div class="figureHead"><h1>How much does each sequence change?</h1><label>Sample<select id="sequenceSample"></select></label></div>
+<div class="figureHead"><h1>Sequence detail by sample</h1><label>Sample<select id="sequenceSample"></select></label></div>
 <div class="controls"><label>Show<select id="sequenceMetric"><option value="2">Estimated relative abundance</option><option value="1">Sampled counts</option></select></label>
 <label id="sequenceResolution">Count sequences<select id="sequenceView"></select></label></div>
 <p class="small" id="sequenceDepth"></p>
 <div class="figureHead"><h3 id="sequenceTitle"></h3><div id="markerKey" class="small"></div></div>
 <div id="sequencePlot"></div>
-<p class="small">SD here is the spread across pipelines. It is not a standard error.</p>
+<p class="caption" id="sequenceCaption"></p>
 <div class="figureHead" id="sequenceControls">
 <label>Search sequences<input id="sequenceQuery" type="search" placeholder="Sequence ID or name"></label>
 <label>Sort by<select id="sequenceSort"><option value="mean">Highest mean relative abundance</option><option value="sd">Largest SD</option></select></label>
@@ -226,26 +471,18 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 <p id="sequenceHelp" class="small"></p>
 <div id="sequenceRows" class="wrap"></div>
 </section>
-<section id="results" hidden>
-<div class="figureHead"><h1>The whole sample in one number</h1><button id="saveFigure">Download SVG</button></div>
-<p class="small" id="readDefinition"></p>
-<p id="resultLead"></p><div id="figure"></div>
-<div class="small figureFoot"><span>Bars show averages · Dots show samples or sample pairs</span><span id="mergeHint"></span></div>
-<details id="legendPanel"><summary>Figure legend</summary><p id="legend"></p><p id="mergingLimit"></p><button id="copyLegend">Copy legend</button></details>
-<details id="textPanel"><summary>Results paragraph</summary><p id="paragraph"></p><button id="copyResults">Copy results</button></details>
-</section>
 <section id="yourSamples" hidden>
-<div class="figureHead"><h2>Your samples</h2><select id="sampleView" aria-label="Sequence comparison"></select></div>
+<div class="figureHead"><h2>Sample comparisons</h2><select id="sampleView" aria-label="Sequence comparison"></select></div>
 <p class="small" id="sampleScale"></p>
 <div class="wrap" id="sampleRows"></div>
 <p id="flagKey" class="small" hidden>Highlighted samples change at least as much when switching workflow as they differ from their closest compared sample.</p>
-<h3>How different are the samples?</h3>
+<h3>Sample differences</h3>
 <p id="pairNote" class="small"></p>
-<div id="pairSearch" hidden>
+<details id="pairSearch" hidden><summary>Sample pairs</summary>
 <label>Find a pair<input type="search" id="pairQuery" placeholder="Sample name or ID"></label>
 <button id="pairBack">Previous</button><span id="pairCount" class="small" aria-live="polite"></span><button id="pairNext">Next</button>
-</div>
-<div id="pairGrid" class="wrap"></div><div id="pairList" class="wrap"></div>
+<div id="pairList" class="wrap"></div></details>
+<div id="pairGrid" class="wrap"></div>
 </section>
 <section class="overview"><div class="compare"><div><h3 id="exactTitle" hidden>Every different sequence counted separately</h3><div id="overview" class="wrap"></div></div>
 <div id="mergedPanel" hidden><h3>Near-identical sequences counted as one (97%)</h3><div id="mergedOverview" class="wrap"></div></div></div>
@@ -255,20 +492,20 @@ body.workflow{background:#f2f6f7;font-variant-numeric:tabular-nums}
 <section id="taxonSummary" hidden><h2>Estimated relative abundance of each sequence</h2>
 <div class="compare"><div><h3 id="taxonTitle" hidden>Every different sequence counted separately</h3><p id="sources"></p></div>
 <div id="clusterSummary" hidden><h3>Near-identical sequences counted as one (97%)</h3><p id="mergedHeadline"></p></div></div>
-<button id="example" hidden>Show me an example</button><p class="small" id="sourceNote"></p></section>
+<button id="example" hidden>Example sequence</button><p class="small" id="sourceNote"></p></section>
 <section id="findingsPanel" hidden><h2>Effect on findings</h2><div class="wrap" id="conclusion"></div></section>
-<details id="limits" hidden><summary>Study design &amp; limits</summary><p id="limitsText"></p></details>
-<section id="explorer"><h2>Follow a sequence or feature</h2>
+<details id="limits" hidden><summary>Methods and limits</summary><p id="limitsText"></p></details>
+<section id="explorer"><h2>Sequence profiles</h2>
 <label>Search<input id="search" type="search" placeholder="Name or sequence ID"></label>
 <label>Feature<select id="feature"></select></label>
 <p id="selection" class="small"></p><div id="profile"></div></section>
 <details id="details"><summary>Supporting detail <span class="small" id="checks"></span></summary>
 <div id="sharePanel" hidden><h2>Variance among pipelines</h2><div class="controls" id="detailControls"></div></div>
 <div id="warnings"></div>
-<h2 id="partitionTitle">What accounts for the variation?</h2>
+<h2 id="partitionTitle">Sources of variation</h2>
 <p class="small">Shares divide the observed spread. Split noise is shown in percentage points of that total. Option averages describe estimation pipelines. The overview compares the most separated option averages within each source. Findings count significant features per tested pipeline. Matched comparisons measure the fraction of relative abundance redistributed and the number of features gained or lost per sample. Effect sizes show the root mean square contribution per common feature. A dash means no comparable measurement.</p>
 <p id="workflowInfo" class="small" hidden></p><div id="partition" class="wrap"></div><p id="note" class="small"></p>
-<section id="detection"><h2>How many features were detected?</h2><p class="small">Mean per sample, across pipelines with the listed option. Bars divide the same feature set into detected features and zeros.</p><div class="wrap" id="detChart"></div></section>
+<section id="detection"><h2>Feature detection</h2><p class="small">Mean per sample, across pipelines with the listed option. Bars divide the same feature set into detected features and zeros.</p><div class="wrap" id="detChart"></div></section>
 <div id="panels"></div><details><summary>Methods and limits</summary><ul id="notes"></ul></details>
 </details>
 </main>
@@ -383,7 +620,7 @@ function taxonPage(d,pick){
    if(cells.length){
      box.append(el("p","Ranges include zeros across finished main runs. Relative abundance uses assigned counts. Both SDs use the same reference within a sample. The ratio requires both halves for every run with a measurable log ratio and a nonzero split SD."));
      const percent=v=>v===""?"—":decimal(100*v)+"%";
-     show("How much did this feature change by sample?",["Sample","Count range","Relative abundance range","Detected / runs","Sample zeros","Absent from run","Detection agreement","Reference size","Log₂ SD","Usable splits","Split SD","SD ratio"],cells.slice(0,100).map(r=>[sampleName(r.sample),r.count_min.toLocaleString("en-US")+" – "+r.count_max.toLocaleString("en-US"),percent(r.relative_min)+" – "+percent(r.relative_max),r.detected+" / "+r.finished,r.observed_zero,r.not_represented,r.pair_agreement===""?"—":pct(100*r.pair_agreement),r.reference_size,r.log2_sd,r.usable_splits,r.split_sd,r.sd_ratio]));
+     show("Feature variation by sample",["Sample","Count range","Relative abundance range","Detected / runs","Sample zeros","Absent from run","Detection agreement","Reference size","Log₂ SD","Usable splits","Split SD","SD ratio"],cells.slice(0,100).map(r=>[sampleName(r.sample),r.count_min.toLocaleString("en-US")+" – "+r.count_max.toLocaleString("en-US"),percent(r.relative_min)+" – "+percent(r.relative_max),r.detected+" / "+r.finished,r.observed_zero,r.not_represented,r.pair_agreement===""?"—":pct(100*r.pair_agreement),r.reference_size,r.log2_sd,r.usable_splits,r.split_sd,r.sd_ratio]));
    }
    if(report.settings.workflows)box.append(el("small","Limited preview. See cell_variability.tsv for all samples and cell_components.tsv for workflow and setting contributions when estimable."));
    const valid=runs.filter(r=>r[4]!==""&&r[5]!=="").sort((a,b)=>a[4]-b[4]);
@@ -404,7 +641,7 @@ function taxonPage(d,pick){
    show("Detection by option",["Step","Option","Detected","Pipelines","Significant"],[...levels.values()].sort((a,b)=>a[2]/a[3]-b[2]/b[3]).map(r=>report.settings.case?r:[...r.slice(0,-1),"—"]));
    if(paths.length){
      box.append(el("p","Where counts went in matched sample comparisons — "+Object.entries(totals).map(([k,v])=>k+" "+v.toLocaleString()).join(", ")+". Fragments may contribute in more than one comparison."));
-     show("Which change produced a zero?",["Step","Present in","Zero in","Sample","Read fate","Destination","Reads"],paths.slice().sort((a,b)=>b[6]-a[6]).slice(0,300));
+     show("Observed read paths",["Step","Present in","Zero in","Sample","Read fate","Destination","Reads"],paths.slice().sort((a,b)=>b[6]-a[6]).slice(0,300));
      if(truncated)box.append(el("small","Showing "+paths.length+" example rows. See read_fates.tsv for all routes."));
    }else if(!report.settings.workflows)box.append(el("p","No matched positive-to-zero comparisons between nonempty libraries for this feature."));
    show("Every estimation pipeline",["Run","Reads","State","Zero group","Log₂ effect","BH adjusted p","Settings"],runs.map(r=>[...r,(byRun.get(r[0])||[]).map(o=>o.step+" = "+o.method+" "+o.setting).join(" · ")]));
@@ -496,9 +733,20 @@ function bar(row){
 /*EFFECTS*/
 if(report.settings.workflows){
  document.body.classList.add("workflow");
- $("head").textContent="PROBE   /   Pipeline comparison   ·   "+report.version;
+ $("head").textContent="PROBE   /   "+report.version;
+ const intro=$("intro"),controls=intro.querySelector(".controls");
+ intro.prepend(el("h2","Study summary"));
+ for(const [id,text] of [["resolution","Sequences"],["population","Samples"]]){
+   const label=el("label",text),select=el("select");select.id=id;label.append(select);controls.append(label);
+ }
+ $("limits").open=true;
+ $("details").querySelector("summary").after($("yourSamples"),$("findingsPanel"));
+ $("limits").append($("details"));
+ $("notes").parentNode.querySelector("summary").textContent="Calculation details";
+ $("lead").outerHTML='<p id="lead"></p>';
+ $("study").hidden=true;
  $("sharePanel").hidden=$("designNote").hidden=false;
- $("limits").querySelector("summary").after($("study"));
+ $("details").append($("study"));
  $("detailControls").append($("metric").parentElement,$("workflowLabel"));
  $("sharePanel").append($("shareIntro"),document.querySelector(".overview"),$("randomCheck"));
  $("details").append($("explorer"));
@@ -573,7 +821,7 @@ function workflowView(d,pick,reset){
  $("partition").hidden=true;$("detection").hidden=true;
  $("warnings").replaceChildren();$("panels").replaceChildren();
  for(const warning of report.summary.warnings){const n=el("p",warning);n.className="warn";$("warnings").append(n)}
- $("checks").textContent=report.summary.warnings.length?"Review warnings and runs":"Options, runs and methods";
+ $("checks").textContent=report.summary.warnings.length?"Warnings and runs":"Options, runs and methods";
  taxonPage(d,pick);
  const hits=new Map(pick("finding_counts").map(r=>[r.run,r.hits]));
  if(!main.length){
@@ -581,35 +829,35 @@ function workflowView(d,pick,reset){
    $("evidence").textContent="Review native counts and read retention in Details.";
    $("action").textContent="";
  }
- const view=runs.filter(r=>w==="All"||r.workflow===w||r.workflow==="Deblur");
+ const view=runs.filter(r=>w==="All"||r.workflow===w);
  const levels=(p.workflow_levels||[]).filter(r=>w==="All"||r.workflow===w);
- const declared=levels.map(r=>({...r,usage:r.tier==="validation"?"Validation only":r.tier==="stress"?"Stress only":levels.filter(x=>x.workflow===r.workflow&&x.setting===r.setting&&x.tier==="main").length>1?"Varied":"Fixed"}));
+ const declared=levels.map(r=>({...r,usage:r.tier==="candidate"?"Candidate":r.tier==="comparison"?"Separate comparison":r.tier==="stress"?"Stress only":levels.filter(x=>x.workflow===r.workflow&&x.setting===r.setting&&x.tier==="main").length>1?"Varied":"Fixed"}));
  const stable=pick("stable");
  if(report.settings.case){
    const finished=main.filter(r=>r.status==="finished").length;
    const coverage=finished+(finished===1?" finished run":" finished runs")+" · "+main.filter(r=>r.status==="failed").length+" failed · "+main.filter(r=>r.status==="empty").length+" empty";
    if(m==="findings")$("evidence").textContent+=" For ALDEx3 findings, "+(finished<2?"At least two finished main runs are needed to assess stability.":stable.length+(stable.length===1?" feature":" features")+" retained direction and significance across all finished main runs.")+" "+coverage+".";
-   panel("Which findings survived every finished main run?","Consistent direction and BH-adjusted p below 0.05 in all "+finished+" finished runs.","conclusions",stable.map(findingSummary),true);
-   panel("What happened to other findings?","Nondetection means no assigned counts in a finished run. Unavailable means a detected feature lacked a usable test.","conclusions",pick("conclusions").filter(r=>r.conclusion!=="Direction and BH significance retained").map(findingSummary));
+   panel("Findings in every finished main run","Consistent direction and BH-adjusted p below 0.05 in all "+finished+" finished runs.","conclusions",stable.map(findingSummary),true);
+   panel("Other findings","Nondetection means no assigned counts in a finished run. Unavailable means a detected feature lacked a usable test.","conclusions",pick("conclusions").filter(r=>r.conclusion!=="Direction and BH significance retained").map(findingSummary));
    panel("ALDEx3 tests","Skipped tests remain unavailable.","conclusion_runs",pick("conclusion_runs"))
  }
- panel("Where did reads leave the workflow?","Assignment can draw on merged reads before filtering. Check input stage for its denominator.","step_reads",pick("retention"));
- panel("Which options recovered the mock composition?","Mean total variation distance across matched pairs. Zero is an exact match. Unmatched reads count as error. Only finished main pipelines with the other settings held fixed contribute.","mock_settings",pick("mock_settings"));
+ panel("Read retention by step","Assignment can draw on merged reads before filtering. Check input stage for its denominator.","step_reads",pick("retention"));
+ panel("Mock composition by option","Mean total variation distance across matched pairs. Zero is an exact match. Unmatched reads count as error. Only finished main pipelines with the other settings held fixed contribute.","mock_settings",pick("mock_settings"));
  panel("Mock composition by pipeline","Distances use declared regions, combining identical references. Unassigned and ambiguous reads enter the unmatched category.","mock_distances",pick("mock_distances"));
- panel("How well did the mock match?","Exact same-strand occurrences in the supplied mock references. An unmatched sequence may reflect coverage or orientation.","mock_accuracy",pick("mock_accuracy"));
- panel("Does feature matching change overlap?","Shared features occur in every finished main run. The 97% comparison uses an ungapped common window. Select the genus dataset for classified results.","matching_audit",pick("matching_audit"));
- panel("How wide is the range of tested effects?","Select a feature for its ALDEx3 specification curve. See specifications.tsv for every tested configuration.","effect_bounds",pick("effect_bounds"));
- panel("How far apart were the workflows?","Means over the finished main settings. A read can contribute to both a loss and a gain in the absolute count sum.","workflow_distances",size,true);
- panel("Which workflows finished?","Workflows with at least one finished main run enter the comparison. A single surviving run gives no within-workflow split.","workflow_status",checks,true);
- panel("What failed or lost a sample?","The failed pipeline, settings and affected samples stay available even when that run is excluded.","run_status",runs.filter(r=>r.status!=="finished").map(r=>({run:r.run,workflow:r.workflow,role:r.role,status:r.status,empty_samples:r.empty_samples,reason:r.reason,settings:r.configuration})),true);
- panel("Does omitting one option change the leader?","Each row recomputes the split with one level removed. Leader fixed means the omission left the leading setting with only one possible value.","workflow_omissions",omissions.sort((a,b)=>Number(b.changed&&!b.leader_fixed)-Number(a.changed&&!a.leader_fixed)),flips.length>0);
+ panel("Mock coverage","Exact same-strand occurrences in the supplied mock references. An unmatched sequence may reflect coverage or orientation.","mock_accuracy",pick("mock_accuracy"));
+ panel("Feature overlap","Shared features occur in every finished main run. The 97% comparison uses an ungapped common window. Select the genus dataset for classified results.","matching_audit",pick("matching_audit"));
+ panel("Range of tested effects","Select a feature for its ALDEx3 specification curve. See specifications.tsv for every tested configuration.","effect_bounds",pick("effect_bounds"));
+ panel("Workflow differences","Means over the finished main settings. A read can contribute to both a loss and a gain in the absolute count sum.","workflow_distances",size,true);
+ panel("Workflow status","Workflows with at least one finished main run enter the comparison. A single surviving run gives no within-workflow split.","workflow_status",checks,true);
+ panel("Failed and empty runs","The failed pipeline, settings and affected samples stay available even when that run is excluded.","run_status",runs.filter(r=>r.status!=="finished").map(r=>({run:r.run,workflow:r.workflow,role:r.role,status:r.status,empty_samples:r.empty_samples,reason:r.reason,settings:r.configuration})),true);
+ panel("Omitted options","Each row recomputes the split with one level removed. Leader fixed means the omission left the leading setting with only one possible value.","workflow_omissions",omissions.sort((a,b)=>Number(b.changed&&!b.leader_fixed)-Number(a.changed&&!a.leader_fixed)),flips.length>0);
  const baseline=view.filter(r=>r.role==="choice"&&String(r.baseline).toLowerCase()==="true");
  panel("Baseline workflows","First declared level of every setting. Assigned reads are means per sample on the common coordinates.","design",baseline.map(r=>({workflow:r.workflow,run:r.run,assigned:r.assigned,status:r.status,settings:r.configuration})),true);
- panel("Which runs completed?","Assigned reads are means per sample. Stress runs are separate. Inspect native_counts.tsv for original identifiers and counts.tsv for the comparison coordinates.","run_status",view.map(r=>({run:r.run,workflow:r.workflow,role:r.role,baseline:r.baseline,status:r.status,assigned:r.assigned,unclassified:r.unclassified??"",significant:hits.get(r.run)??"",reason:r.reason,settings:r.configuration,justification:r.reason_for_choice})),true);
- panel("Why these settings?","The first main value of each setting defines the baseline. See quality_bins.tsv for the FASTQ quality review.","workflow_levels",declared,true);
+ panel("Run status","Assigned reads are means per sample. Stress runs are separate. Inspect native_counts.tsv for original identifiers and counts.tsv for the comparison coordinates.","run_status",view.map(r=>({run:r.run,workflow:r.workflow,role:r.role,baseline:r.baseline,status:r.status,assigned:r.assigned,unclassified:r.unclassified??"",significant:hits.get(r.run)??"",reason:r.reason,settings:r.configuration,justification:r.reason_for_choice})),true);
+ panel("Settings and sources","The first main value of each setting defines the baseline. See quality_bins.tsv for the FASTQ quality review.","workflow_levels",declared,true);
  panel("Distribution of variation","Within-workflow percentages use a separate denominator for each workflow.","workflow_shares",rows);
  panel("Group-zero flags","At least 10 reads in the same group under another main run.","group_zeros",pick("group_zeros"));
- panel("How many fragments entered each run?","The same full libraries enter all workflows.","sampling",p.sampling||[]);
+ panel("Input fragments","The same full libraries enter all workflows.","sampling",p.sampling||[]);
 }
 function render(reset){
  const d=$("dataset").value, pick=k=>(p[k]||[]).filter(r=>r.dataset===d);
@@ -625,7 +873,7 @@ function render(reset){
  $("taxonSummary").hidden=!$("sources").textContent;
  $("mergedHeadline").textContent=pick("merged_headlines")[0]?.headline||"";
  $("taxonTitle").hidden=$("clusterSummary").hidden=!$("mergedHeadline").textContent;
- if(report.settings.workflows){$("taxonSummary").hidden=true;results(d,pick);$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
+ if(report.settings.workflows){$("taxonSummary").hidden=true;if(reset){results(d,pick);presenceView(d);taxonomyView(d);uncertaintyView(d);}$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
  const grid=pick("grid")[0],summary=pick("joint_summary");
  if(reset)$("metric").replaceChildren(...summary.map(r=>new Option(outcomes[r.outcome],r.outcome)));
  const m=$("metric").value, rows=pick("shares_"+m), meta=summary.find(r=>r.outcome===m);
