@@ -74,7 +74,7 @@ def definition(name, parser):
         },
         "network": False,
         "writes": "output" in props,
-        "external": name in ("replay", "sensitivity", "swaps"),
+        "external": name in ("replay", "sensitivity", "swaps", "merge-order"),
     }
 
 

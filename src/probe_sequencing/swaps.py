@@ -251,10 +251,23 @@ def chimera(folder, source, method, opts):
         code = """
         a <- commandArgs(TRUE)
         x <- t(as.matrix(read.delim("input.tsv",row.names=1)))
-        clean <- dada2::removeBimeraDenovo(x,method=a[1],multithread=as.integer(a[2]))
+        params <- list(x, method=a[1], multithread=as.integer(a[2]))
+        if (a[3] != "default") params$minFoldParentOverAbundance <- as.numeric(a[3])
+        clean <- do.call(dada2::removeBimeraDenovo, params)
         write.table(t(clean),"output.tsv",col.names=FALSE,quote=FALSE,sep="\\t")
         """
-        wf.invoke(["Rscript", "--vanilla", "-e", code, method, opts["threads"]], folder)
+        wf.invoke(
+            [
+                "Rscript",
+                "--vanilla",
+                "-e",
+                code,
+                method,
+                opts["threads"],
+                opts.get("min_fold", "default"),
+            ],
+            folder,
+        )
         clean = {s: Counter() for s in counts}
         for line in (folder / "output.tsv").read_text().splitlines():
             seq, *vals = line.split("\t")

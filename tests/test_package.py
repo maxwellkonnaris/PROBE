@@ -44,7 +44,9 @@ def test_schema_and_zero_matched_runs(capsys):
         "replay",
         "summarize",
         "swaps",
+        "merge-order",
     } == set(tools)
+    assert tools["merge-order"]["external"] and tools["merge-order"]["writes"]
     assert tools["swaps"]["external"] and tools["swaps"]["writes"]
     assert not any(t["network"] for t in tools.values())
     assert (

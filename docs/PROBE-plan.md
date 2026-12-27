@@ -353,9 +353,25 @@ Test with made-up counts: workflow A gives 100 and 110, workflow B gives 60 and
 
 ## Part 4. Targeted question, kept separate
 
-Add one command that asks: what changes if read pairs are merged before DADA2
-instead of after? Reuse the code from the step swaps. QIIME 2's guide advises
-against merging first, but published studies do it.
+Run `probe merge-order comparison --inputs reads -o merge-check` with a
+verified paired FASTQ report containing a finished standard DADA2 pipeline
+and the original, unchanged inputs. Choose a new destination outside both
+folders. The original saved DADA2 result is the merge-after comparison.
+
+Use the same primer handling and DADA2 paired filtering. Reuse the swap
+diagnostic to merge filtered pairs with VSEARCH (minimum overlap 10,
+maximum differences 10), infer sequences from the merged reads within
+each sequencing run, then screen chimeras across runs and apply the
+standard cleanup. Project both results onto the report’s shared region.
+This compares two procedures. The merger and quality model also differ,
+so the result does not isolate the effect of order alone.
+
+`merge_order.tsv` lists retained counts, feature counts, unique features
+and the percentage of composition moved per sample (half the sum of
+absolute differences in proportions, times 100). Zero retained depth
+leaves this percentage unavailable. `merge_order_counts.tsv` records
+both counts and the signed change per feature, before minus after.
+`context.json` records the reference run, settings and comparison window.
 
 Save it in its own folder with its own table. It never enters the plan, means, SDs
 or findings of the main comparison.

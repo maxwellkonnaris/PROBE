@@ -68,6 +68,8 @@ probe sensitivity --workflows --inputs reads --amplicon-length 260 -o comparison
 probe verify comparison
 ~~~
 
+To compare merging before and after DADA2 denoising, run `probe merge-order comparison --inputs reads -o merge-check`. The [separate diagnostic](docs/PROBE-plan.md#part-4-targeted-question-kept-separate) uses a verified paired-read report and writes its own tables.
+
 To trace differences between standard workflows, run `probe swaps baselines --inputs reads -o diagnostic`. [Step swaps](docs/sensitivity.md#step-swaps-between-standard-workflows) compare read preparation, denoising or clustering, chimera removal and counting in both orders. The diagnostic uses the original reads and stays separate from the main report.
 
 Replace 260 with your longest plausible primer-free insert in bases. Omit it for single-end reads. Planning reads all input qualities and checks mate pairing. Open **plan/report.html** and review the options and run count before executing. See `workflow_plan.tsv` for the number of runs and `coverage.tsv` for the settings. PROBE compares each one-setting change against the standard and estimates variation from up to 16 balanced pipelines per workflow. Only standard pipelines get two half-read controls. Baseline-only runs skip the controls. Check retention and any known mock against the [validation record](docs/validation.md). Stress tests stay separate.

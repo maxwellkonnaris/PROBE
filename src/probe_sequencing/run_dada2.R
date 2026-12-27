@@ -6,7 +6,7 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
                       learn_bases = 1e8, order = "random", min_overlap = 12,
                       trunc_q = 2, min_fold = "default", bins = "auto", length_range = "off",
                       mismatches = 0, bootstrap = 50, rank = "Genus", trace_reads = 0,
-                      cache = "", fit_cache = "", merge_cache = "") {
+                      cache = "", fit_cache = "", merge_cache = "", filter_only = 0) {
   if (!grepl("^[[:alnum:]][[:alnum:]_.-]*$", biop)) stop("Invalid project identifier")
   if (threads < 1 || any(!is.finite(max_ee) | max_ee <= 0) || bootstrap > 100) stop("Invalid DADA2 settings")
   sep <- if (grepl("\t", readLines(inputfile, n = 1L))) "\t" else ","
@@ -56,6 +56,7 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
                                 multithread = threads, verbose = debug_mode))
   write.csv(data.frame(RunAccession = ids, stats), file.path(folder, "summary.csv"), row.names = FALSE)
   if (nrow(stats) != length(ids)) stop("Missing sample in filter summary")
+  if (filter_only == 1) return(invisible(stats))
   all_ids <- ids
   active <- stats[, "reads.out"] > 0
   ids <- ids[active]

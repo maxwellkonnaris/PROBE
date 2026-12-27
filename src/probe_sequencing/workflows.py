@@ -377,7 +377,7 @@ def dada_counts(libs, path):
     return counts
 
 
-def dada_batch(libs, config, opts, tmp, assign):
+def dada_batch(libs, config, opts, tmp, assign, *, filter_only=False):
     table = tmp / "input.tsv"
     tables.write_rows(
         table,
@@ -439,6 +439,7 @@ def dada_batch(libs, config, opts, tmp, assign):
                 dest,
                 "-",
                 *cache_args,
+                *(["--filter_only=1"] if filter_only else []),
                 "--trunc=" + cuts[0],
                 "--reverse_trunc=" + (cuts[1] if len(cuts) > 1 else "0"),
                 "--max_ee=" + config["max_ee"],
@@ -454,6 +455,8 @@ def dada_batch(libs, config, opts, tmp, assign):
             ],
             tmp,
         )
+    if filter_only:
+        return dest / "filtered"
     for note in sorted(dest.glob("fallback-*")):
         warning = dict(
             run=opts.get("run", ""),

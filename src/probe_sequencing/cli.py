@@ -359,6 +359,18 @@ def parser():
     out(c)
     register(cmd)
     c = cmd(
+        "merge-order",
+        "Compare merging before and after DADA2 denoising in a separate folder.",
+        "comparison --inputs reads -o merge-check",
+    )
+    c.add_argument(
+        "directory", type=Path, help="Verified paired DADA2 workflow results"
+    )
+    c.add_argument(
+        "--inputs", type=Path, required=True, help="Original FASTQ input directory"
+    )
+    out(c)
+    c = cmd(
         "swaps",
         "Trace workflow differences through four diagnostic steps.",
         "baselines --inputs reads -o swaps",
@@ -425,6 +437,10 @@ def dispatch(args):
     from . import design, sensitivity
     from .example import demo
 
+    if args.command == "merge-order":
+        from .merge_order import compare
+
+        return compare(args.directory, args.inputs, args.output)
     if args.command == "swaps":
         from .swaps import swaps
 
