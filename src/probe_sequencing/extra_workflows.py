@@ -370,6 +370,50 @@ def mothur_totals(path):
     return totals
 
 
+def mothur_representatives(tmp):
+    """Restore the original coordinates after clustering the filtered alignment."""
+    names = {}
+    with next(tmp.glob("*.rep.fasta")).open() as source:
+        for line in source:
+            if not line.startswith(">"):
+                continue
+            header = line[1:].split(maxsplit=1)
+            label = (
+                re.search(r"\bOtu[0-9]+\b", header[1], re.I)
+                if len(header) == 2
+                else None
+            )
+            if not label:
+                raise ValueError(
+                    "Missing mothur representative name or OTU identifier: "
+                    + line.strip()
+                )
+            names[label.group().lower()] = header[0]
+    path = tmp / "study.trim.contigs.fasta"
+    if not path.is_file():
+        raise ValueError(f"Missing mothur contigs file: {path.name}")
+    wanted = set(names.values())
+    sequences = {}
+    current = None
+    with path.open() as source:
+        for line in source:
+            if line.startswith(">"):
+                header = line[1:].split()
+                if not header:
+                    raise ValueError(f"Missing mothur read name in {path.name}")
+                current = header[0]
+                if current in wanted:
+                    sequences[current] = ""
+            elif current in wanted:
+                sequences[current] += line.strip().upper()
+    for name in sorted(wanted):
+        if not sequences.get(name):
+            raise ValueError(
+                f"Missing mothur representative read {name} in {path.name}"
+            )
+    return {otu: sequences[name] for otu, name in names.items()}
+
+
 def mothur(libs, cfg, opts, tmp, folder):
     start, end, limit = mothur_settings(folder)
     with (
@@ -424,16 +468,7 @@ def mothur(libs, cfg, opts, tmp, folder):
         raise ValueError(
             f"mothur exit code {proc.returncode}. {' '.join(errors[:2])} Last output: {tail or 'no output'}"
         )
-    reps = {}
-    for line in next(tmp.glob("*.rep.fasta")).read_text().splitlines():
-        if line.startswith(">"):
-            label = re.search(r"Otu[0-9]+", line, re.I)
-            if not label:
-                raise ValueError("Missing mothur OTU identifier: " + line)
-            key = label.group().lower()
-            reps[key] = ""
-        else:
-            reps[key] += line.upper().replace("-", "").replace(".", "")
+    reps = mothur_representatives(tmp)
     counts = {s: Counter() for s in names.values()}
     with next(tmp.glob("*.shared")).open() as f:
         features = f.readline().split()[3:]
@@ -441,6 +476,8 @@ def mothur(libs, cfg, opts, tmp, folder):
             _, sample, _, *row = line.split()
             for feature, n in zip(features, row, strict=True):
                 if int(n):
+                    if feature.lower() not in reps:
+                        raise ValueError(f"Missing mothur representative for {feature}")
                     counts[names[sample]][reps[feature.lower()]] += int(n)
     stages = {s: {} for s in counts}
     for stage, suffix in [

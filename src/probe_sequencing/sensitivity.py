@@ -1211,11 +1211,13 @@ def sensitivity(
             )
         excluded, panel_notes = set(), []
         if workflows:
-            from . import experiment
+            from . import experiment, presence
 
+            comparison_notes = list(presence.warnings(design, matrices, depth_only))
             excluded, audit, panel_notes = experiment.common_samples(
                 design, matrices, errors
             )
+            panel_notes.extend(comparison_notes)
             extra_tables["comparison_exclusions"] = audit
             extra_tables["lulu_comparison"] = list(
                 experiment.lulu_results(design, matrices, errors)
@@ -1398,8 +1400,10 @@ def sensitivity(
                 )
                 from . import resolution
 
+                comparison = {**sections, **extra}
+                presence.write(folder, root, design, matrices, comparison, depth_only)
                 merged, notes = resolution.merged(
-                    folder, root, design, matrices, blocks, opts, sections, depth_only
+                    folder, root, design, matrices, blocks, opts, comparison, depth_only
                 )
                 extra.update(merged)
                 joint_warnings.extend(notes)

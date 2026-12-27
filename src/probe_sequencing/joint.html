@@ -245,6 +245,20 @@ body.workflow{background:white;color:#172735}
 #dependentTable td:last-child{min-width:215px}
 #ordinalHint{font-size:13px}
 @media(max-width:650px){.workflow :is(#spreadRows,#readFlow,#rankRows,#diversityRows) :is(td,th){font-size:13px;padding:6px}#readFlow td:nth-child(2){min-width:130px}}
+#presence .controls{display:flex;flex-wrap:wrap;gap:10px 16px;margin:15px 0}
+#presence .controls label{display:grid;max-width:100%;min-width:0;gap:4px}
+#presence :is(input,select){min-width:0;max-width:100%;padding:7px}
+#presence .pairBars{display:grid;grid-template-columns:minmax(100px,1.2fr) 1fr 1fr;gap:10px 14px;align-items:center;margin:20px 0}
+#presence .pairBars span{overflow-wrap:anywhere;font-size:14px}
+#presence .pairBars i{display:block;height:9px;margin:3px 0;background:#28698b}
+#presence .pairBars span:nth-child(3n) i{background:#b85620}
+#presence :is(td,th){text-align:right}
+#presence :is(td,th):first-child,#presence .expanded td{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:130px;max-width:280px}
+#presence th button{border:0;background:none;color:inherit;padding:0;font:inherit;cursor:pointer}
+#presenceRows tbody tr:not(.expanded){cursor:pointer}
+#presenceRows tbody tr:hover,#presenceRows tbody tr:focus,#presenceRows .expanded{background:#eef5f8}
+#presenceRows .expanded td{white-space:pre-line}
+#presenceRows{max-height:520px}
 </style>
 <header id="head"></header>
 <main>
@@ -257,6 +271,7 @@ body.workflow{background:white;color:#172735}
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
 
 <p id="scope" class="small"></p></div></section>
+<div id="comparisonWarnings" hidden></div>
 <section id="resultsSummary" hidden><h2>Results summary</h2>
 <div id="paragraph" aria-live="polite"></div><p id="summaryScope" class="caption"></p></section>
 <section id="retentionSection" hidden><h2>Read retention</h2>
@@ -304,6 +319,26 @@ body.workflow{background:white;color:#172735}
 <section id="dependent" hidden><h2 id="dependentTitle"></h2>
 <h3>Table 2. Estimated relative abundance by workflow</h3>
 <div class="wrap" id="dependentTable"></div><button hidden id="showDependent" aria-controls="dependentTable"></button><p class="caption" id="dependentNote"></p></section>
+<section id="presence" hidden>
+<h2>Which pipelines find each feature</h2>
+<div class="controls">
+<label>Sequences<select id="presenceResolution"><option value="merged">Merged at 97%</option><option value="exact">Exact sequences</option></select></label>
+<label>Summary<select id="presenceVersion"><option value="any">Any setting</option><option value="standard">Standard settings only</option></select></label>
+</div>
+<p class="caption" id="presenceNote"></p>
+<div class="wrap" id="presenceGroups"></div>
+<div class="pairBars" id="presenceBars"></div>
+<h3>Finished main pipelines by feature</h3>
+<p class="caption" id="presenceStatus"></p>
+<div class="controls">
+<label>Feature<input type="search" id="presenceSearch"></label>
+<label>Group<select id="presenceGroup"></select></label>
+<label>Found by<select id="presenceFound"></select></label>
+<label>Not found by<select id="presenceAbsent"></select></label>
+</div>
+<div id="presenceCount" aria-live="polite"></div>
+<div class="wrap" id="presenceRows"></div>
+</section>
 <section id="matrix" hidden>
 <div class="figureHead"><h1>Relative abundance by sample</h1><button id="saveMatrix">Download SVG</button></div>
 
@@ -739,7 +774,7 @@ function render(reset){
  $("taxonSummary").hidden=!$("sources").textContent;
  $("mergedHeadline").textContent=pick("merged_headlines")[0]?.headline||"";
  $("taxonTitle").hidden=$("clusterSummary").hidden=!$("mergedHeadline").textContent;
- if(report.settings.workflows){$("taxonSummary").hidden=true;if(reset)results(d,pick);$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
+ if(report.settings.workflows){$("taxonSummary").hidden=true;if(reset){results(d,pick);presenceView(d);}$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
  const grid=pick("grid")[0],summary=pick("joint_summary");
  if(reset)$("metric").replaceChildren(...summary.map(r=>new Option(outcomes[r.outcome],r.outcome)));
  const m=$("metric").value, rows=pick("shares_"+m), meta=summary.find(r=>r.outcome===m);

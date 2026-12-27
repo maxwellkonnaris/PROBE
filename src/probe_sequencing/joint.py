@@ -1608,6 +1608,9 @@ def report(root, summary, opts, sections, labels=None):
                 for r in (sorted(items, key=lambda x: -x[key]) if key else items)[:100]
             ]
     if opts.get("workflows"):
+        from . import presence
+
+        detail["presence"] = presence.report_data(root, sections["design"])
         detail["sample_depths"] = defaultdict(dict)
         for row in sections.get("sample_depth", []):
             detail["sample_depths"][row["dataset"]][row["sample"]] = [

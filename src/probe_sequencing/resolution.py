@@ -83,7 +83,7 @@ def cluster(sequences, abundance, threads):
 
 
 def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
-    from . import sensitivity, stability
+    from . import presence, sensitivity, stability
 
     out = defaultdict(list)
     warnings = []
@@ -211,6 +211,9 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
         "grid",
     ):
         out["merged_" + key] = extra.get(key, [])
+    presence.write(
+        folder, root, eligible, projected, {**sections, **out}, set(), "merged_"
+    )
     out["merged_taxon_sources"] = list(
         study.sources(eligible, status, projected, blocks, set())
     )

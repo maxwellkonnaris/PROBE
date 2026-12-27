@@ -35,7 +35,7 @@ def studio(destination, data=None, plot=None):
             "/*EFFECTS*/",
             "\n".join(
                 files("probe_sequencing").joinpath(script).read_text("utf8")
-                for script in ("matrix.js", "effects.js")
+                for script in ("matrix.js", "effects.js", "presence.js")
             ),
         )
     data = dict(data, plot=plot)

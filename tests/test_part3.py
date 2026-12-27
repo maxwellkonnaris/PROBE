@@ -102,6 +102,10 @@ def test_findings_denominators_and_states(tmp_path, monkeypatch):
     dest = tmp_path / "out"
     sensitivity.sensitivity(dest, folder, case="a", control="b")
     rows = {r["feature"]: r for r in tables.rows(dest / "finding_stability.tsv")}
+    presence = {
+        r["feature"]: r["finding"] for r in tables.rows(dest / "feature_presence.tsv")
+    }
+    assert presence["x"] == "Direction reverses"
     assert rows["x"]["same_direction_fraction"] == "0.5"
     assert rows["x"]["significant_fraction"] == "0.5"
     assert float(rows["x"]["significant_among_tested"]) == 2 / 3

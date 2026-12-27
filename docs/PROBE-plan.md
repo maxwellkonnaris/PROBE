@@ -107,8 +107,16 @@ Counted abundance is pooled over all samples. Alpha stays at 2.
 | Chimeras | chimera.vsearch dereplicate=t (official tutorial); dereplicate=f (mothur default) |
 | Clustering | OptiClust 0.03; 0.01 (candidate) |
 
-The current code uses 2 and 3 differences for every region. Replace that with the
-rule above.
+mothur clusters the filtered alignment. For comparison with other workflows,
+PROBE looks up each representative read name from `*.rep.fasta` in
+`study.trim.contigs.fasta`. This restores the original start of the sequence.
+OTUs with identical full contigs contribute to the same count. Missing names
+stop that pipeline with an error.
+
+For every workflow, PROBE reports the percentage of retained reads that
+cannot be compared when it exceeds 10%. The denominator is assigned plus
+`Unassigned` across main runs before common-sample exclusions. `Lost` reads
+are excluded. Without a shared region the comparison is unavailable.
 
 ### Deblur
 
@@ -345,6 +353,63 @@ Keep the original counts in `native_counts.tsv`.
   Join `cleanup_parents.tsv` by run to compare them to `native_counts.tsv`
   after cleanup. Negative controls are in `negative_counts.tsv`.
   Imports cannot recover earlier processing stages.
+
+### Which pipelines find each feature
+
+Count a feature once per finished main pipeline when it has at least one
+read in any retained sample. Exclude `Lost` and `Unassigned`. Each dataset
+uses its own comparison panel, with or without groups. Split halves, LULU,
+stress runs and comparison-only runs never enter main detection counts.
+
+The report opens on the 97% view when available. OTU methods group similar
+sequences on purpose. The exact view can therefore show more differences.
+Switch resolution to search, sort or filter features by group, by workflow
+or by detection in one workflow but not another. Select a row for the
+setting changes, read destinations and any finding. The summary selector
+changes the group totals and paired bars. The feature table always shows
+the main pipelines.
+
+Each file below has a `merged_` counterpart when the 97% view is available.
+PROBE applies the same detection rule **after** adding counts within each
+cluster. It does not infer cluster membership from names.
+
+- `feature_presence.tsv` gives one row per detected feature. Each workflow
+  has found and finished counts and a standard-setting status. Separate
+  columns count failed, unrun and noncomparable pipelines. A workflow with
+  no comparable runs is absent from both lists of workflow names.
+  `samples_found` counts distinct samples. `mean_reads_when_found` averages
+  pipeline totals over detecting pipelines only. `mean_relative_abundance`
+  is a proportion averaged across samples and configurations within each
+  workflow, then equally across workflows, including zeros. The finding
+  uses the existing conclusion for that resolution. Without a requested
+  contrast the grouped result says “not tested”.
+- `feature_presence_by_sample.tsv` gives the same detection denominators
+  separately for every sample and feature, including zero detections.
+- `presence_summary.tsv` gives separate partitions by group and by exact
+  workflow combination. In order, the groups are one pipeline only, every
+  pipeline, one workflow only, every workflow but not every setting, and
+  some workflows. With one workflow, distinguish every pipeline, one
+  pipeline only and some settings. A single finished pipeline counts as
+  every pipeline. Read shares sum to 100% within each partition using the
+  workflow-equal abundances of features detected in that view.
+- `workflow_pairs.tsv` counts detections in both workflows and each alone.
+  Shares use the full view as the denominator. Features in neither workflow
+  do not contribute to that pair.
+- `settings_presence.tsv` compares finished runs differing at one setting.
+  Report the share of newly detected features in the changed run and the
+  share of disappearing features in the starting run. For each disappearance,
+  `read_fates.tsv` supplies removals and destination IDs when available.
+  A reverse arrow in the read history traces the reverse comparison.
+  Untraceable reads stay labeled “not traceable”.
+
+The summary and pair tables use `any` for finished main pipelines and
+`standard` for one finished standard per workflow. Dedicated standard and
+one-change runs can supply these specific comparisons. For imports declare
+`comparison=standard` or `baseline=true`. A workflow with just one supplied
+pipeline uses that pipeline. Multiple unmarked configurations have no
+known standard. An unavailable standard is never replaced by a surviving
+alternative. For older grids without comparison labels, report all pairs
+that differ at exactly one setting.
 
 Test with made-up counts: workflow A gives 100 and 110, workflow B gives 60 and
 50. The mean is 80, the within part 25, the between part 625 and the sum 650.
