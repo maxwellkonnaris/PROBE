@@ -8,7 +8,7 @@
 
 A pipeline is a workflow, such as DADA2 or mothur, plus its settings. Different reasonable pipelines can give different answers from the same reads. PROBE shows how much that matters for your data.
 
-![Animated example with made-up values. The question is whether one bacterium is more abundant in treated samples than in controls. One DADA2 pipeline finds a difference. Of nine pipelines run on the same reads, seven find a difference and two do not. The full range of their intervals reaches zero, so the finding depends on the pipeline. A combined interval, centered on the average pipeline, adds up every source of uncertainty, and 27% of it is preprocessing. With 10 times the samples, preprocessing is 44% of what is left. The combined interval then clears zero, but the full range does not.](docs/six-steps.gif)
+![Animated example with made-up values. The question is whether one bacterium is more abundant in treated samples than in controls. One DADA2 pipeline finds a difference. Of nine pipelines run on the same reads, seven find a difference and two do not. The full range of their intervals reaches zero, so the finding depends on the pipeline. A combined interval, centered on the average pipeline, adds up every source of uncertainty, and 27% of it is preprocessing. With 10 times the samples, preprocessing is 44% of what is left. The combined interval then clears zero, but the full range does not.](https://raw.githubusercontent.com/maxwellkonnaris/PROBE/4fbfcdd50d02500c0d2b31dba298b06ff41a6591/docs/six-steps.gif)
 
 **Which one to read:** use the full range to ask whether a finding holds in every pipeline. Use the combined interval to see what a typical pipeline says and how much of its uncertainty comes from preprocessing.
 
