@@ -1,6 +1,5 @@
 import csv
 import json
-import math
 import shutil
 import statistics
 import subprocess
@@ -10,7 +9,10 @@ import pytest
 
 from probe_sequencing import aldex, reports, sensitivity, tables
 
-NUMERIC = "mean_log2_effect mean_hc3_se mc_effect_sd lower_95 upper_95 p q".split()
+NUMERIC = (
+    "mean_log2_effect mean_hc3_se mc_effect_sd lower_95 upper_95 p q "
+    "effect var_samples var_counts var_scale draws gamma case_samples control_samples"
+).split()
 
 
 def inputs(folder, plans, grouped=True):
@@ -51,6 +53,10 @@ def test_finished_main_only_and_missing_statuses(tmp_path, monkeypatch):
                 dict(
                     feature=f,
                     mean_log2_effect=0,
+                    effect=0,
+                    var_samples=0.25,
+                    var_counts=0.01,
+                    var_scale=0.25,
                     mean_hc3_se=0.5,
                     mc_effect_sd=0.1,
                     lower_95=-1,
@@ -144,7 +150,10 @@ def test_live_draws_and_merged_refit(tmp_path, monkeypatch):
         code = """
         sys.source(commandArgs(TRUE)[5], envir=globalenv())
         draws <- data.frame(beta=as.vector(fit$estimate[i,,]), se=as.vector(fit$std.error[i,,]),
-                            p=fit$p.val[i,], q=fit$p.val.adj[i,])
+                            p=fit$p.val[i,], q=fit$p.val.adj[i,],
+                            shift=rep(Lambda[i,], each=nrow(beta)))
+        stopifnot(max(abs(rowMeans(pt((res$lower_95-beta)/se,df))-.025)) < 1e-8,
+                  max(abs(rowMeans(pt((res$upper_95-beta)/se,df))-.975)) < 1e-8)
         write.csv(draws,"draws.csv",row.names=FALSE)
         """
         proc = subprocess.run(
@@ -180,20 +189,37 @@ def test_live_draws_and_merged_refit(tmp_path, monkeypatch):
                 assert len(beta) == 16
                 mu = statistics.mean(beta)
                 sd = statistics.stdev(beta)
-                width = statistics.NormalDist().inv_cdf(0.975) * math.sqrt(
-                    statistics.mean(s * s for s in se) + sd**2
-                )
-                assert [float(r[k]) for k in NUMERIC] == pytest.approx(
+                adjusted = [float(x["beta"]) - float(x["shift"]) for x in draws]
+                assert [
+                    float(r[k]) for k in NUMERIC if k not in ("lower_95", "upper_95")
+                ] == pytest.approx(
                     [
                         mu,
                         statistics.mean(se),
                         sd,
-                        mu - width,
-                        mu + width,
                         float(draws[0]["p"]),
                         float(draws[0]["q"]),
+                        statistics.mean(adjusted),
+                        statistics.mean(s * s for s in se),
+                        statistics.variance(adjusted),
+                        0.25,
+                        16,
+                        0.5,
+                        3,
+                        3,
                     ]
                 )
+        summary = list(tables.rows(out / (prefix + "effect_uncertainty.tsv")))
+        assert len(summary) == dimensions[0]
+        assert all(int(r["pipelines_finished"]) == 2 for r in summary)
+        assert all(
+            r["range_status"] == ("incomplete" if r["feature"] == b else "complete")
+            for r in summary
+        )
+        assert (
+            len(list(tables.rows(out / (prefix + "abundance_uncertainty.tsv"))))
+            == 6 * dimensions[0]
+        )
     missing = next(
         r
         for r in tables.rows(out / "effect_estimates.tsv")

@@ -371,20 +371,93 @@ or `can't be compared` for a detected feature without a complete estimate.
 The last status includes a reason. Both missing states leave all numeric
 results blank. An estimated effect of zero remains zero.
 
-For draw effects b and their HC3 standard errors s, save the following.
+The original ALDEx3 summaries remain in `mean_log2_effect`, `mean_hc3_se`
+and `mc_effect_sd`. The last column uses the sample SD of the original
+effects across Monte Carlo draws. The two-sided `p` and within-fit
+Benjamini–Hochberg adjusted `q` also come directly from ALDEx3. For each
+estimated row, `case_samples`, `control_samples`, `draws` and `gamma`
+describe the fit after exclusions.
 
-- `mean_log2_effect` and `mean_hc3_se` are the means of b and s.
-- `mc_effect_sd` is the sample SD of b across draws, with divisor draws − 1.
-- `lower_95` and `upper_95` are the endpoints of the approximate interval
-  `mean(b) ± 1.959964 × sqrt(mean(s²) + var(b))`. The first variance term
-  averages the squared HC3 errors. The second measures variation in effects
-  across draws. It is not divided by the number of draws.
-- `p` is ALDEx3’s two-sided p-value. `q` is its Benjamini–Hochberg adjusted
-  p-value within the fit. Neither is recalculated from the interval.
+The scale wrapper returns the original `clr.sm` result s without drawing
+new random numbers. For each chunk it recovers the coefficient shifts
+with `solve(X %*% t(X), X %*% (s + colMeans(logComp, dims = 1)))`.
+It concatenates chunks in draw order. For the condition coefficient let b
+be its original effect in each draw, h its HC3 standard error and L the
+recovered scale shift.
 
-This normal approximation is conditional on the pipeline, contrast and scale
-model. Coverage can be poor with few samples or skewed draws. The interval
-does not quantify variation across pipelines. No combined interval is reported.
+| Column | Calculation |
+|---|---|
+| `effect` | Mean of b − L. This removes finite-draw scale shifts from comparisons between pipelines. |
+| `var_samples` | Mean of h² |
+| `var_counts` | Sample variance of b − L across draws |
+| `var_scale` | Gamma squared |
+| `lower_95`, `upper_95` | Values x at which the average of `pt((x - b) / h, df)` is 0.025 and 0.975 |
+
+The endpoints use the original effects, including scale shifts. A zero
+standard error contributes a point mass. The bridge requests `df`.
+ALDEx3 1.0.2 omits it from the result, so the fallback uses the same
+residual degrees of freedom as its full-rank HC3 linear model, sample
+count minus design rank. This includes subject effects for paired data.
+
+The default stays at 128 draws. The report flags approximate endpoints
+below 1,000 draws. Use `--da-draws 1000` for more draws. Two local
+single-core fits per setting on the same 300 synthetic features and
+16 samples, including R startup, took 2.025 and 2.033 seconds at 128
+draws and 5.235 and 5.253 seconds at 1,000 draws. These timings are
+specific to this machine and example.
+
+### Uncertainty of one feature
+
+Workflow reports open on 97% clusters when available. Switch to exact
+sequences, select the contrast or a sample, and search by feature ID.
+The initial feature is the most abundant one with estimates on both
+sides of the interval exclusion decision. Otherwise PROBE prefers a
+feature estimated by at least two pipelines. **Back** and **Next** step
+through one pipeline, all pipelines, shared error, the full range,
+variance shares and a projection. An asterisk marks standard settings.
+If no finished main standard detects the feature, the first available
+estimate is labeled accordingly. Extra comparison runs never enter.
+
+- `effect_uncertainty.tsv` and `merged_effect_uncertainty.tsv` contain one
+  row per feature and dataset with an ALDEx3 contrast. Coverage counts
+  are given overall and by workflow. The full range extends from the
+  lowest lower endpoint to the highest upper endpoint. A range excludes
+  zero only if both ends are strictly on the same side of zero. This is
+  different from counting intervals that individually exclude zero.
+- Average each variance component within each represented workflow,
+  then average workflows equally. Preprocessing is the population
+  variance of workflow means plus the average within-workflow population
+  variance of the adjusted effects. The total adds samples, counts, scale
+  and preprocessing. Workflows and settings partition preprocessing and
+  must not be added again. Percentages use this total as the denominator.
+- Missing estimates make both the range and shares incomplete. The
+  displayed numbers then describe only available estimates, with weights
+  renormalized within and across represented workflows. The full-panel
+  exclusion flag stays blank. Fewer than two estimates leave shares and
+  the combined interval blank. Zero variance also leaves shares blank.
+  The dataset medians use complete features with defined shares.
+- The approximate combined interval is the weighted mean plus or minus
+  1.96 times the square root of total variance. It describes the tested
+  pipelines. It cannot identify error shared by all pipelines. The full
+  range has at least 95% coverage only if at least one included pipeline
+  has no error of its own and its interval has at least 95% coverage.
+  Intervals are per feature, without adjustment for multiple testing.
+- `abundance_uncertainty.tsv` and `merged_abundance_uncertainty.tsv`
+  cover every feature and sample, including studies without groups.
+  Each pipeline uses its assigned depth n and proportion p. Nondetection
+  contributes zero. Read sampling uses the weighted mean of p(1 − p)/n.
+  Each pipeline has a 95% Wilson interval. The calculation assumes
+  independent reads and gives a minimum that excludes scale and
+  biological variation. Abundance values in the files are proportions.
+- The projection divides the sample and count components by the selected
+  multiplier from 1 to 20, keeping scale, estimates and preprocessing
+  fixed. Each endpoint's distance from its estimate scales by the square
+  root of the new to original pipeline variance ratio. In abundance mode
+  the multiplier applies to depth. At p = 0 or 1, the plug-in variance is
+  zero, so the display uses the limiting width factor 1/√multiplier.
+  `sample_multiplier` is (samples + counts) / preprocessing. The analogous
+  `depth_multiplier` uses read sampling. Both are blank for zero
+  preprocessing. These are projections, not power calculations.
 
 ### Which pipelines find each feature
 

@@ -1371,6 +1371,7 @@ def sensitivity(
                     errors=errors,
                 )
             )
+        uncertainty_views = {}
         if joint:
             from .joint import analyze
 
@@ -1399,12 +1400,16 @@ def sensitivity(
                 extra, joint_warnings = wf.compare(
                     folder, design, matrices, blocks, opts, sections, depth_only, traces
                 )
-                from . import resolution
+                from . import resolution, uncertainty
 
                 comparison = {**sections, **extra}
                 presence.write(folder, root, design, matrices, comparison, depth_only)
+                uncertainty_views["exact"] = uncertainty.build(
+                    root, design, matrices, status, depth_only
+                )
                 merged, notes = resolution.merged(
-                    folder, root, design, matrices, blocks, opts, comparison, depth_only
+                    folder, root, design, matrices, blocks, opts, comparison,
+                    depth_only, uncertainty_views,
                 )
                 extra.update(merged)
                 joint_warnings.extend(notes)
@@ -1562,7 +1567,9 @@ def sensitivity(
             from .joint import report
 
             summary["warnings"] = warnings + joint_warnings
-            result = report(root, summary, opts, sections, display_names)
+            result = report(
+                root, summary, opts, sections, display_names, uncertainty_views
+            )
             if workflows and not keep_stages and (root / "stages").is_dir():
                 shutil.rmtree(root / "stages")
             return result

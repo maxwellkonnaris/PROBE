@@ -20,7 +20,7 @@ def display_values(value):
     if isinstance(value, (list, tuple)):
         return [display_values(v) for v in value]
     if isinstance(value, dict):
-        return {k: display_values(v) for k, v in value.items()}
+        return {k: v if k == "uncertainty" else display_values(v) for k, v in value.items()}
     return value
 
 
@@ -31,11 +31,14 @@ def studio(destination, data=None, plot=None):
     )
     template = files("probe_sequencing").joinpath(page).read_text(encoding="utf8")
     if kind == "joint":
+        scripts = ["matrix.js", "effects.js", "presence.js"]
+        if data.get("settings", {}).get("workflows"):
+            scripts.append("uncertainty.js")
         template = template.replace(
             "/*EFFECTS*/",
             "\n".join(
                 files("probe_sequencing").joinpath(script).read_text("utf8")
-                for script in ("matrix.js", "effects.js", "presence.js")
+                for script in scripts
             ),
         )
     data = dict(data, plot=plot)

@@ -82,8 +82,8 @@ def cluster(sequences, abundance, threads):
         return {f: result.get(f, f) for f in labels}
 
 
-def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
-    from . import presence, sensitivity, stability
+def merged(folder, root, design, matrices, blocks, opts, sections, depth_only, views=None):
+    from . import presence, sensitivity, stability, uncertainty
 
     out = defaultdict(list)
     warnings = []
@@ -215,6 +215,8 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
     presence.write(
         folder, root, eligible, projected, {**sections, **out}, set(), "merged_"
     )
+    if views is not None:
+        views["merged"] = uncertainty.build(root, eligible, projected, status, set(), "merged_")
     out["merged_taxon_sources"] = list(
         study.sources(eligible, status, projected, blocks, set())
     )

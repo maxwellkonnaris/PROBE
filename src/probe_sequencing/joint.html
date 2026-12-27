@@ -259,6 +259,48 @@ body.workflow{background:white;color:#172735}
 #presenceRows tbody tr:hover,#presenceRows tbody tr:focus,#presenceRows .expanded{background:#eef5f8}
 #presenceRows .expanded td{white-space:pre-line}
 #presenceRows{max-height:520px}
+#uncertainty .controls{margin:14px 0;align-items:end}
+#uncertainty .controls label{min-width:0;max-width:100%}
+#uncertainty .controls :is(input,select){max-width:100%;min-width:0;width:100%}
+#uFeatureLabel{flex:1 1 210px}
+#uncertainty button{cursor:pointer;border:1px solid #9cb2be;border-radius:6px;background:white;color:#214d69;font:inherit;padding:6px 14px}
+#uncertainty button:disabled{opacity:.42;cursor:default}
+#uncertainty button:focus-visible,#uncertainty input:focus-visible{outline:3px solid #297594}
+#uStage{padding:16px 0;border-block:1px solid #d8e1e6}
+#uStage h3{margin:0;font-size:17px}
+#uStage .figureHead{gap:8px;justify-content:flex-start}
+#uStep{margin-right:auto}
+#uText{max-width:95ch}
+#uPlot{overflow:auto;max-height:510px;margin-top:16px}
+.uLine{display:grid;grid-template-columns:160px minmax(190px,1fr) 230px;align-items:center;gap:18px;font-size:14px;min-height:31px;border-bottom:1px solid #edf1f3}
+.uLine>span:first-child{overflow-wrap:anywhere}
+.uLine>span:last-child{text-align:right}
+.uTrack{position:relative;height:24px;margin:0 14px}
+.uLine svg{width:100%;height:24px;display:block;overflow:visible}
+.uTicks span{position:absolute;transform:translateX(-50%);font-size:12px;color:#3d566b}
+.uTicks{margin-top:6px}
+.uLine.uAxis{border:0;text-align:center;font-size:13px}
+.uStack{display:flex;height:26px;margin:12px 0}
+.uKey{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px}
+.uKey i{display:inline-block;width:11px;height:11px;margin-right:6px}
+#uProjection{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#uMultiplier{width:min(340px,70vw);accent-color:#296d8c}
+#uTable :is(th,td){text-align:right}
+#uTable :is(th,td):first-child{text-align:left;min-width:148px;max-width:180px;position:sticky;left:0;background:#f1f6f9}
+#uTable th:first-child{z-index:2}
+#uTable tbody button{max-width:155px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;vertical-align:middle}
+#uTable th button{white-space:normal;min-width:70px}
+#uTable th:last-child button{min-width:90px}
+#uTable button{padding:0;border:0;background:none;text-align:inherit;overflow-wrap:anywhere}
+#uTable tr[aria-current=true],#uTable tr[aria-current=true] td:first-child{background:#dbeef8}
+@media(max-width:740px){
+ .uLine{grid-template-columns:1fr auto;gap:2px 10px;padding:4px 0;font-size:13px}
+ .uLine .uTrack{grid-column:1/-1;grid-row:2;margin:0 24px}
+ .uLine.uAxis .uTrack{grid-row:1}
+ .uLine.uAxis strong{grid-column:1/-1}
+ #uncertainty .controls label{flex:1 1 140px}
+ #uStep{width:100%}
+}
 </style>
 <header id="head"></header>
 <main>
@@ -319,6 +361,24 @@ body.workflow{background:white;color:#172735}
 <section id="dependent" hidden><h2 id="dependentTitle"></h2>
 <h3>Table 2. Estimated relative abundance by workflow</h3>
 <div class="wrap" id="dependentTable"></div><button hidden id="showDependent" aria-controls="dependentTable"></button><p class="caption" id="dependentNote"></p></section>
+<section id="uncertainty" hidden>
+<h2>Uncertainty of one feature</h2>
+<div class="controls">
+<label>Sequences<select id="uResolution"><option value="merged">Merged at 97%</option><option value="exact">Exact sequences</option></select></label>
+<label>Measure<select id="uMode"><option value="effect">Log2 fold change</option><option value="abundance">Estimated relative abundance</option></select></label>
+<label>Sample<select id="uSample"></select></label>
+<label>Search features<input id="uSearch" type="search"></label>
+<label id="uFeatureLabel">Feature<select id="uFeature"></select></label>
+</div>
+<div id="uStage">
+<div class="figureHead"><h3 id="uStep"></h3><button id="uBack">Back</button><button id="uNext">Next</button></div>
+<p id="uText" aria-live="polite"></p>
+<div id="uProjection" hidden><label for="uMultiplier" id="uScaleLabel"></label>
+<input type="range" id="uMultiplier" min="1" max="20" value="1" step="1"><output for="uMultiplier" id="uFactor"></output></div>
+<div id="uPlot"></div><p id="uCaption" class="caption"></p></div>
+<p class="caption" id="uLimits"></p>
+<p id="uSummary"></p><div class="wrap" id="uTable"></div>
+</section>
 <section id="presence" hidden>
 <h2>Which pipelines find each feature</h2>
 <div class="controls">
@@ -774,7 +834,7 @@ function render(reset){
  $("taxonSummary").hidden=!$("sources").textContent;
  $("mergedHeadline").textContent=pick("merged_headlines")[0]?.headline||"";
  $("taxonTitle").hidden=$("clusterSummary").hidden=!$("mergedHeadline").textContent;
- if(report.settings.workflows){$("taxonSummary").hidden=true;if(reset){results(d,pick);presenceView(d);}$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
+ if(report.settings.workflows){$("taxonSummary").hidden=true;if(reset){results(d,pick);presenceView(d);uncertaintyView(d);}$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
  const grid=pick("grid")[0],summary=pick("joint_summary");
  if(reset)$("metric").replaceChildren(...summary.map(r=>new Option(outcomes[r.outcome],r.outcome)));
  const m=$("metric").value, rows=pick("shares_"+m), meta=summary.find(r=>r.outcome===m);

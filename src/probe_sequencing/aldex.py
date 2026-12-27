@@ -95,7 +95,7 @@ def compare(features, samples, data, lookup, case, control, pairs, draws, gamma,
         for i, row in enumerate(
             tables.rows(
                 root / "result.tsv",
-                "id mean_log2_effect mean_hc3_se mc_effect_sd lower_95 upper_95 p p_adj_bh".split(),
+                "id mean_log2_effect mean_hc3_se mc_effect_sd effect var_samples var_counts var_scale lower_95 upper_95 p p_adj_bh".split(),
             )
         ):
             if i >= len(features) or row.pop("id") != f"F{i}":

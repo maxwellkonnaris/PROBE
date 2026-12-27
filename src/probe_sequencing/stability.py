@@ -5,14 +5,29 @@ from collections import Counter, defaultdict
 
 from . import aldex, spread, tables
 
-INTERVAL_FIELDS = ("mc_effect_sd", "lower_95", "upper_95")
+INTERVAL_FIELDS = (
+    "mc_effect_sd",
+    "lower_95",
+    "upper_95",
+    "effect",
+    "var_samples",
+    "var_counts",
+    "var_scale",
+)
 ESTIMATE_FIELDS = ("mean_log2_effect", "mean_hc3_se", *INTERVAL_FIELDS, "p", "p_adj_bh")
 
 
-def estimate_rows(panel, case, control, settings):
+def estimate_rows(panel, case, control, settings, groups, draws, gamma):
     """Expand the union of detected features separately for each dataset."""
     for dataset, runs in panel.items():
         features = sorted(set().union(*(present for _, present, _, _ in runs)))
+        sizes = Counter(groups[dataset].values())
+        metadata = dict(
+            draws=draws,
+            gamma=gamma,
+            case_samples=sizes[case],
+            control_samples=sizes[control],
+        )
         for row, present, results, reason in runs:
             lookup = {r["feature"]: r for r in results}
             config = settings.get(row["run"]) or json.loads(
@@ -44,6 +59,9 @@ def estimate_rows(panel, case, control, settings):
                     for k in ESTIMATE_FIELDS
                 }
                 values["q"] = values.pop("p_adj_bh")
+                values.update(
+                    {k: v if status == "estimated" else "" for k, v in metadata.items()}
+                )
                 yield dict(
                     **base, feature=feature, status=status, reason=note, **values
                 )
@@ -199,7 +217,10 @@ def compare(
             if include_halves and (folder / "choices.tsv").is_file()
             else {}
         )
-        tables.write_rows(estimates_path, estimate_rows(panel, case, control, settings))
+        tables.write_rows(
+            estimates_path,
+            estimate_rows(panel, case, control, settings, groups, draws, gamma),
+        )
     summary = []
     for (d, feature), present in sorted(detected.items()):
         finished = counts[d] - failed[d] - empty[d]
