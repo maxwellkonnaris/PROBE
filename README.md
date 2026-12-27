@@ -10,8 +10,6 @@ A pipeline is a workflow, such as DADA2 or mothur, plus its settings. Different 
 
 ![Animated example with made-up values. The question is whether one bacterium is more abundant in treated samples than in controls. One DADA2 pipeline finds a difference. Of nine pipelines run on the same reads, seven find a difference and two do not. Joined into one range, the intervals reach zero, so the finding depends on the pipeline. Preprocessing is 27% of the uncertainty. With 10 times the samples, preprocessing makes up 44% of what is left and the range still reaches zero.](docs/six-steps.gif)
 
-*Made-up values, to show the idea.*
-
 1. **Start with one pipeline.** It gives an estimate and a 95% interval, but the interval ignores the choice of pipeline.
 2. **Run other reasonable pipelines.** The reads stay the same. Only the workflow or its settings change.
 3. **The true effect is unknown.** PROBE does not say which pipeline is right. It measures how much they disagree.
