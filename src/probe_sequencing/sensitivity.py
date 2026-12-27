@@ -1456,6 +1456,7 @@ def sensitivity(
                 tables.write_rows(root / (name + ".tsv"), rows)
         if workflows:
             diagnostics.write_matrices(root, sections)
+            diagnostics.write_depths(root, sections)
         products = {p.name: reads.fingerprint(p) for p in sorted(root.glob("*.tsv"))}
         if expected and expected["products"] != products:
             raise ValueError("Analytical tables differ from the locked experiment")

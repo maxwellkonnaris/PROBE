@@ -207,6 +207,7 @@ def merged(folder, root, design, matrices, blocks, opts, sections, depth_only):
         "effect_points",
         "workflow_omissions",
         "taxon_profiles",
+        "finding_stability",
         "grid",
     ):
         out["merged_" + key] = extra.get(key, [])

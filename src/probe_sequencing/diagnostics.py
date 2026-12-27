@@ -107,6 +107,8 @@ def moments(values, groups, prefix):
     return {
         prefix + "_mean": mean,
         prefix + "_variance": variance,
+        prefix + "_within_variance": within,
+        prefix + "_between_variance": between,
         prefix + "_sd": sd,
         prefix + "_sd_over_mean": sd / mean if mean else "",
         prefix + "_workflow_pct": 100 * between / variance if variance else "",
@@ -121,8 +123,7 @@ def sample_depth(dataset, sample, full, groups):
     return dict(
         dataset=dataset,
         sample=sample,
-        depth_mean=stats["depth_mean"],
-        depth_sd=stats["depth_sd"],
+        **stats,
         depth_min=min(depths),
         depth_max=max(depths),
     )
@@ -231,6 +232,8 @@ def cells(
                     finished=len(ids),
                     detected=len(positive),
                     detection_fraction=len(positive) / len(ids),
+                    detection_state="detected" if positive else "not detected",
+                    **moments([int(n > 0) for n in counts], groups, "detection"),
                     pair_agreement=1
                     - 2
                     * len(positive)
@@ -597,3 +600,118 @@ def mock_scores(folder, root, design, status):
                     )
                 )
     return dict(mock_distances=scores, mock_settings=options)
+
+
+def finding_shares(dataset, ids, out, case):
+    """Keep detection separate from missing tests and report both denominators."""
+    by_feature = defaultdict(dict)
+    for r in out["taxon_profiles"]:
+        if r["dataset"] != dataset:
+            continue
+        if not case:
+            state = "not run"
+        elif not r["reads"]:
+            state = "not detected"
+        elif r["log2_effect"] == "" or r["q"] == "":
+            state = "can't be compared"
+        else:
+            state = r["state"]
+        r["finding_state"] = state
+        by_feature[r["feature"]][r["run"]] = r
+
+    for feature, rows in by_feature.items():
+        states = Counter(r["finding_state"] for r in rows.values())
+        valid = {
+            i: r
+            for i, r in rows.items()
+            if r["finding_state"] in ("significant", "not significant")
+        }
+        positive = sum(r["log2_effect"] > 0 for r in valid.values())
+        negative = sum(r["log2_effect"] < 0 for r in valid.values())
+        hits = states["significant"]
+        direction = (
+            "positive"
+            if positive > negative
+            else "negative"
+            if negative > positive
+            else "tie"
+            if valid
+            else ""
+        )
+        support = max(positive, negative)
+        evidence = (
+            "tested"
+            if valid
+            else "not run"
+            if not case
+            else "not detected"
+            if states["not detected"] == len(ids)
+            else "can't be compared"
+        )
+        row = dict(
+            dataset=dataset,
+            feature=feature,
+            status=evidence,
+            finished=len(ids),
+            tested=len(valid),
+            not_detected=states["not detected"],
+            unavailable=states["can't be compared"],
+            not_run=states["not run"],
+            positive=positive,
+            negative=negative,
+            zero_effect=len(valid) - positive - negative,
+            direction=direction,
+            significant=hits,
+            same_direction_fraction=support / len(ids) if valid else "",
+            significant_fraction=hits / len(ids) if valid else "",
+            same_direction_among_tested=support / len(valid) if valid else "",
+            significant_among_tested=hits / len(valid) if valid else "",
+        )
+        out["finding_stability"].append(row)
+
+
+def write_depths(root, sections):
+    """Retain a status even where a measured depth is unavailable."""
+    rows = [r for r in sections["design"] if r["role"] == "choice"]
+    status = {r["run"]: r for r in sections["run_status"]}
+    depths = {
+        (r["run"], r["sample"]): r["depth"]
+        for r in sections["sample_metrics"]
+        if r["stage"] == "final"
+    }
+    samples = defaultdict(set)
+    for row in sections.get("sample_depth", []):
+        samples[row["dataset"]].add(row["sample"])
+    excluded = {
+        (r["dataset"], r["sample"])
+        for r in sections.get("comparison_exclusions", [])
+        if r["excluded"] == "sample"
+    }
+    for d, s in excluded:
+        samples[d].add(s)
+
+    def records():
+        for item in rows:
+            d, run = item["dataset"], item["run"]
+            reason = status[run]["reason"]
+            for s in sorted(samples[d]):
+                value = depths.get((run, s), "")
+                if (d, s) in excluded or reason.startswith("PROBE rule"):
+                    state = "can't be compared"
+                elif value == "":
+                    state = "not run"
+                else:
+                    state = "measured" if value else "not detected"
+                yield dict(
+                    dataset=d,
+                    run=run,
+                    workflow=item["workflow"],
+                    sample=s,
+                    sampling_depth=value,
+                    state=state,
+                    reason=reason
+                    or ("PROBE rule: excluded sample" if (d, s) in excluded else ""),
+                )
+
+    if any(samples[r["dataset"]] for r in rows):
+        tables.write_rows(root / "pipeline_depth.tsv", records())

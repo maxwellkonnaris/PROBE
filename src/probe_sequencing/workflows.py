@@ -1430,6 +1430,9 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
         )
         if d not in depth_only:
             joint.profiles(d, ids, full, features, labels, sections, out, opts["case"])
+            from .diagnostics import finding_shares
+
+            finding_shares(d, ids, out, opts["case"])
         units = [blocks.get((d, s), s) for s in names]
         sizes = Counter(units)
         distances = Counter()

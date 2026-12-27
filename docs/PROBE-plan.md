@@ -322,6 +322,30 @@ Keep the original counts in `native_counts.tsv`.
 - Save the count table before and after the cleanup steps.
 - Keep "not detected", "can't be compared" and "not run" as three different values.
 
+### Saved results
+
+- `cell_variability.tsv` records each sample and feature, including true
+  zero counts. `detection_fraction` is the share of finished mixed runs
+  detecting the feature. `detection_mean` weights workflows equally.
+  For detection, counts and relative abundance, the within and between
+  variance columns sum to the population variance across tested pipelines.
+  Relative abundances are proportions. No sample pooling enters these SDs.
+- `pipeline_depth.tsv` links each sample to the assigned depth in each
+  mixed run and records exclusions or missing results. `sample_depth.tsv`
+  summarizes depth across workflows with the same weights.
+- `taxon_profiles.tsv` records each feature’s detection and finding state.
+  `finding_stability.tsv` gives support for the more frequent nonzero sign
+  and BH-adjusted p < 0.05 across finished mixed pipelines. Ties are marked.
+  Zero effects support neither sign. Separate columns give the fractions
+  among runs with both estimates available. No valid estimate leaves both
+  fractions blank. A feature absent from a tested pipeline is `not detected`,
+  an unavailable estimate is `can't be compared`, and an unrequested
+  contrast is `not run`. The 97% view uses the `merged_` prefix.
+- For FASTQ runs, `before_cleanup.tsv` contains the saved parent tables.
+  Join `cleanup_parents.tsv` by run to compare them to `native_counts.tsv`
+  after cleanup. Negative controls are in `negative_counts.tsv`.
+  Imports cannot recover earlier processing stages.
+
 Test with made-up counts: workflow A gives 100 and 110, workflow B gives 60 and
 50. The mean is 80, the within part 25, the between part 625 and the sum 650.
 
