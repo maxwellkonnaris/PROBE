@@ -636,8 +636,7 @@ def swaps(directory, inputs, output, cache=None):
         cache and Path(cache).resolve().is_relative_to(inputs)
     ):
         raise ValueError("Choose an output and a cache outside the input directory")
-    reports.verify(directory)
-    lock = pipelines.read_json(directory / "run.lock.json", limit=64 * 1024 * 1024)
+    lock = reports.verified_lock(directory)
     if lock["inputs"] != pipelines.inventory({"inputs": inputs}):
         raise ValueError("Original FASTQ inputs do not match the verified run")
     opts = lock["options"]

@@ -154,14 +154,16 @@ def save(
     }
 
 
-def verify(directory):
+def _verify(directory):
+    from .pipelines import check_products, read_json
+
     root = Path(directory)
     if (root / "INCOMPLETE").exists() or not (root / "COMPLETE").is_file():
         raise ValueError("This run is incomplete. Use a completed report folder.")
     manifest = root / "checksums.json"
     if manifest.is_symlink():
         raise ValueError("Unexpected checksum link")
-    data = json.loads(manifest.read_text(encoding="utf8"))
+    data = read_json(manifest, 64 * 1024 * 1024)
     if not isinstance(data, dict) or not {"report.html", "report.json"} <= data.keys():
         raise ValueError("Invalid report manifest")
     bad = []
@@ -179,10 +181,22 @@ def verify(directory):
             bad.append(name)
     if bad:
         raise ValueError(f"Missing or changed: {', '.join(bad)}")
-    count = len(data)
+    lock = None
     if "run.lock.json" in data:
-        from .pipelines import check_products
+        lock = check_products(root, data)
+        data.update(lock["products"])
+    elif (root / "run.lock.json").exists():
+        raise ValueError("run.lock.json is missing from the report manifest")
+    return len(data), lock
 
-        lock = check_products(root)
-        count += len(set(lock["products"]) - data.keys())
-    return {"verified": count, "directory": str(root)}
+
+def verify(directory):
+    count, _ = _verify(directory)
+    return {"verified": count, "directory": str(Path(directory))}
+
+
+def verified_lock(directory):
+    _, lock = _verify(directory)
+    if lock is None:
+        raise ValueError("Choose a verified pipeline directory")
+    return lock

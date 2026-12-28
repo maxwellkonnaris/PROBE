@@ -4,7 +4,7 @@ import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import pipelines, reports, tables, tools
+from . import reports, tables, tools
 
 REMAINDERS = {"Interactions", "Residual", "Unresolved"}
 
@@ -13,8 +13,7 @@ def datasets(directories):
     seen = set()
     for path in directories:
         root = Path(path)
-        reports.verify(root)
-        lock = pipelines.check_products(root)
+        lock = reports.verified_lock(root)
         if not lock["options"].get("workflows"):
             raise ValueError(
                 f"{root} needs a finished workflow report with workflow shares."

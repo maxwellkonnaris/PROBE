@@ -88,8 +88,7 @@ def compare(directory, inputs, output):
     directory, inputs, output = (Path(p).resolve() for p in (directory, inputs, output))
     if output.is_relative_to(directory) or output.is_relative_to(inputs):
         raise ValueError("Choose a new folder outside the report and its inputs.")
-    reports.verify(directory)
-    lock = pipelines.check_products(directory)
+    lock = reports.verified_lock(directory)
     opts = lock["options"]
     if (
         not opts.get("workflows")
