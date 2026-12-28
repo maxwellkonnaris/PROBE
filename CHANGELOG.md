@@ -1,5 +1,15 @@
 # Changes
 
+## 0.3.2 · 2026-12-28
+
+* Split the analysis and reporting code into smaller functions and reused repeated calculations. We expect ordinary results to stay the same.
+* Preserve small effects of settings on counts and sampling depth when read depths differ greatly between workflows.
+* Give taxa with constant relative abundance exactly zero variance in taxonomy comparisons.
+* Generate reports even when no sequence reaches one read in any sample. Fractional counts remain in the count tables.
+* Prefix sample names that would collide with column names in wide TSV tables with `sample:`. Long tables and BIOM exports keep the original names.
+* Verify each report file once per check, including during replay. Reject reports whose checksum manifest omits an existing run lock.
+* Report conflicting demo options, invalid gamma values, duplicate settings, ambiguous identifiers and inconsistent empty-run declarations before analysis.
+
 ## 0.3.1 · 2026-12-27
 
 * A 97% group centre now requires at least two reads across samples in a single finished main pipeline. Repeated single reads in different pipelines do not qualify. **The 97% results can differ from 0.3.0.** Exact sequences retain their original counts.
