@@ -13,7 +13,7 @@ from contextlib import ExitStack, contextmanager
 from importlib.resources import as_file
 from threading import Lock
 
-from . import aldex, pipelines, reports, spread, study, tables, tools
+from . import aldex, reports, spread, study, tables, tools
 
 NOTE = (
     "Random labels introduce no real group difference. Under a calibrated complete null, "
@@ -342,8 +342,7 @@ def evaluate(design, status, matrices, blocks, labels, options):
 
 
 def saved(root, output, requested, group, threads=1, block_name=None):
-    reports.verify(root)
-    lock = pipelines.check_products(root)
+    lock = reports.verified_lock(root)
     opts = dict(
         lock["options"], null_splits=requested, null_group=group, threads=threads
     )

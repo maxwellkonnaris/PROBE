@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -17,14 +18,24 @@ def test_module_entrypoint(monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == f"probe {cli.__version__}"
 
 
-def test_demo_and_replay(tmp_path, capsys):
+def test_demo_and_replay(tmp_path, capsys, monkeypatch):
     first, second = tmp_path / "first", tmp_path / "second"
     assert cli.main(["--json", "demo", "-o", str(first)]) == 0
     data = json.loads(capsys.readouterr().out)["result"]["summary"]
     assert (data["mode"], data["runs"], data["pipelines"]) == ("Synthetic", 24, 8)
     assert "PROBE" in (first / "report.html").read_text(encoding="utf8")
     assert reports.verify(first)["verified"] >= 10
+    calls = Counter()
+    original = reports.reads.fingerprint
+
+    def track(path):
+        if Path(path).parent == first:
+            calls[Path(path).name] += 1
+        return original(path)
+
+    monkeypatch.setattr(reports.reads, "fingerprint", track)
     pipelines.replay(first, second)
+    assert calls["counts.tsv"] == max(calls.values()) == 1
     assert (first / "workflow_shares.tsv").read_bytes() == (
         second / "workflow_shares.tsv"
     ).read_bytes()
@@ -80,3 +91,21 @@ def test_plan_and_command_help(tmp_path, capsys):
     assert cli.main(["design", "--assay", "bulk", "-o", str(plan)]) == 0
     assert "PROBE" in (plan / "report.html").read_text(encoding="utf8")
     assert reports.verify(plan)["verified"] > 0
+
+
+def test_lock_must_be_in_manifest(tmp_path):
+    root = tmp_path / "demo"
+    cli.main(["demo", "-o", str(root)])
+    path = root / "checksums.json"
+    hashes = json.loads(path.read_text(encoding="utf-8"))
+    # Older reports can cover some tables only through the lock.
+    del hashes["counts.tsv"]
+    path.write_text(json.dumps(hashes), encoding="utf-8")
+    assert reports.verify(root)["verified"] == len(hashes) + 1
+    del hashes["run.lock.json"]
+    path.write_text(json.dumps(hashes), encoding="utf-8")
+    with pytest.raises(ValueError, match="run.lock.json"):
+        reports.verify(root)
+    with pytest.raises(ValueError, match="run.lock.json"):
+        pipelines.replay(root, tmp_path / "repeat")
+    assert not (tmp_path / "repeat").exists()

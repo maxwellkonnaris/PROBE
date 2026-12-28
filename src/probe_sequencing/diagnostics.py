@@ -5,15 +5,31 @@ import hashlib
 import json
 import math
 from collections import Counter, defaultdict
+from functools import lru_cache
 from statistics import median
 
 from . import spread, tables
 
 
-def breakdown(values, groups, configs):
+def _grid_plan(configs):
+    """Reuse the same setting contrasts for cells detected by the same runs."""
+    # Large grids can have quadratic contrast matrices. Limit retained plans.
+    capacity = min(64, 1024**2 // max(1, len(configs)**2))
+
+    @lru_cache(maxsize=capacity)
+    def plan(indices):
+        grid = [configs[i] for i in indices]
+        complete = spread.grid_size(grid) == len(grid)
+        return grid, complete, None if complete else spread.joint_basis(grid)
+
+    return plan
+
+
+def breakdown(values, groups, configs, plan=None):
     """Return unconditional contributions over workflows represented by positive observations."""
     import numpy as np
 
+    plan = plan or _grid_plan(configs)
     means = []
     terms = []
     for workflow, indices in groups.items():
@@ -25,11 +41,10 @@ def breakdown(values, groups, configs):
         if len(idx) == 1:
             continue
         x -= means[-1]
-        grid = [configs[i] for i in idx]
+        grid, complete, basis = plan(tuple(idx))
         total = float(x @ x / len(idx))
-        size = math.prod(len({c[k] for c in grid}) for k in grid[0])
         effects = Counter()
-        if size == len(idx):
+        if complete:
             for k in grid[0]:
                 sums, counts = Counter(), Counter()
                 for c, v in zip(grid, x):
@@ -41,7 +56,6 @@ def breakdown(values, groups, configs):
                     ) / len(idx)
             rest = "Interactions"
         else:
-            basis = spread.joint_basis(grid)
             rest = "Unresolved" if basis is None else "Residual"
             if basis is not None:
                 b, pool, labels, _ = basis
@@ -58,6 +72,18 @@ def breakdown(values, groups, configs):
             float(np.var(means)) if min(means) != max(means) else 0.0,
         )
     ] + [(w, k, v / len(means)) for w, k, v in terms]
+
+
+def sample_columns(samples):
+    """Disambiguate metadata names without renaming ordinary sample columns."""
+    used = {"dataset", "feature", "genus", "run"}
+    original = set(samples)
+    for sample in samples:
+        name = sample.strip()
+        while name in used or (name != sample and name in original):
+            name = "sample:" + name
+        used.add(name)
+        yield name
 
 
 def write_matrices(root, sections):
@@ -78,7 +104,7 @@ def write_matrices(root, sections):
         for field in ("count_mean", "count_sd", "relative_mean", "relative_sd"):
             with tables.output(root / f"{prefix}{field}.tsv") as stream:
                 writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
-                writer.writerow([*keys, *samples])
+                writer.writerow([*keys, *sample_columns(samples)])
                 for key, by_sample in matrix.items():
                     writer.writerow(
                         [
@@ -91,17 +117,14 @@ def write_matrices(root, sections):
 def moments(values, groups, prefix):
     """Population moments for a uniform workflow, then a uniform pipeline in it."""
 
-    def average(xs):
-        return xs[0] if min(xs) == max(xs) else math.fsum(xs) / len(xs)
-
     means, variances = {}, []
     for name, indices in groups.items():
         xs = [values[i] for i in indices]
-        mu = means[name] = average(xs)
+        mu = means[name] = spread.stable_mean(xs)
         variances.append(math.fsum((x - mu) ** 2 for x in xs) / len(xs))
-    mean = average(list(means.values()))
+    mean = spread.stable_mean(list(means.values()))
     between = math.fsum((x - mean) ** 2 for x in means.values()) / len(means)
-    within = average(variances)
+    within = spread.stable_mean(variances)
     variance = between + within
     sd = math.sqrt(variance)
     return {
@@ -142,6 +165,7 @@ def cells(
     standard_only=False,
 ):
     """Separate detection and positive log ratios on a fixed per-sample reference."""
+    plan = _grid_plan(configs)
     represented = [
         {f for row in a.values() for f, n in row.items() if n > 0} for a in full
     ]
@@ -196,7 +220,7 @@ def cells(
             }
             values = list(ratios.values())
             key = dict(dataset=dataset, sample=sample, feature=f)
-            terms = breakdown(ratios, groups, configs) if len(values) > 1 else []
+            terms = breakdown(ratios, groups, configs, plan) if len(values) > 1 else []
             total = sum(v for _, _, v in terms)
             for w, k, v in terms:
                 out["cell_components"].append(

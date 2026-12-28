@@ -323,6 +323,46 @@ try{
     assert ">presence passed</body>" in dom, dom[-400:]
 
 
+@pytest.mark.parametrize("matched", [False, True])
+def test_subread_estimates_keep_counts_without_presence(tmp_path, matched):
+    src, dest = tmp_path / "in", tmp_path / "out"
+    src.mkdir()
+    design, counts = [], []
+    roles = (
+        {"choice": "mixed", "matched": "standard"}
+        if matched
+        else {"choice": "standard"}
+    )
+    for w in ("DADA2", "OTU"):
+        for role, comparison in roles.items():
+            run = w + role
+            design.append(
+                dict(
+                    dataset="D",
+                    workflow=w,
+                    run=run,
+                    role=role,
+                    reason="fixture",
+                    units="estimated_counts",
+                    configuration=json.dumps({"cut": [w, role]}),
+                    comparison=comparison,
+                )
+            )
+            n = 2 if role == "matched" else 0.6
+            for sample in ("lake", "river"):
+                counts.append(dict(run=run, sample=sample, feature="x", count=n))
+    tables.write_rows(src / "design.tsv", design)
+    tables.write_rows(src / "counts.tsv", counts)
+    sensitivity.sensitivity(dest, src)
+    assert not list(tables.rows(dest / "feature_presence.tsv"))
+    assert any(float(r["count"]) == 0.6 for r in tables.rows(dest / "counts.tsv"))
+    data = presence.report_data(dest, design)
+    if matched:
+        assert data["D"]["exact"]["summary"][0][0] == "standard"
+    else:
+        assert not data
+
+
 def test_one_read_threshold_in_one_sample(tmp_path):
     data = {
         "a": {"final": {"s": {"x": 0.6, "y": 2}, "t": {"x": 0.6, "y": 1}}},

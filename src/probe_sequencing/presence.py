@@ -91,6 +91,9 @@ def summarize(d, version, panel, counts, abundance, writers):
         groups["group", label].append(f)
         groups["combination", "+".join(found)].append(f)
 
+    # Estimated counts can be positive without reaching one read in any sample.
+    if not labels:
+        return mean, labels, by_workflow
     mass = fsum(mean[f] for f in labels)
 
     def share(features):
@@ -399,7 +402,13 @@ def report_data(root, design):
                 ]
             )
         for r in tables.rows(root / (prefix + "presence_summary.tsv")):
-            data[r["dataset"]][key]["summary"].append(
+            # A matched standard can have detections even when no main run does.
+            views = data[r["dataset"]]
+            if key not in views:
+                views[key] = dict(
+                    workflows=[], finished=[], unavailable=[], features=[], summary=[]
+                )
+            views[key]["summary"].append(
                 [
                     r["version"],
                     r["type"],

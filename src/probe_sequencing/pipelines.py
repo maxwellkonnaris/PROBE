@@ -68,68 +68,58 @@ def inventory(paths):
     return records
 
 
-def check_products(root):
+def check_products(root, verified=None):
+    """Reuse digests verified in the same pass, including legacy lock-only tables."""
+    verified = verified or {}
     lock = read_json(root / "run.lock.json", 64 * 1024 * 1024)
-    if isinstance(lock, dict) and lock.get("recipe") == "sensitivity":
-        products = {
-            p.name: reads.fingerprint(p)
-            for p in root.glob("*.tsv")
-            if not p.is_symlink()
-        }
-        if (
-            not products
-            or products != lock.get("products")
-            or "design.tsv" not in products
-            or lock.get("schema_version") != 1
-            or not isinstance(lock.get("options"), dict)
-        ):
-            raise ValueError("Invalid sensitivity lock or changed tables")
-        return lock
-    raise ValueError("Choose a PROBE sensitivity report for replay.")
+    if not isinstance(lock, dict) or lock.get("recipe") != "sensitivity":
+        raise ValueError("Choose a PROBE sensitivity report for replay.")
+    products = {
+        p.name: verified.get(p.name) or reads.fingerprint(p)
+        for p in root.glob("*.tsv")
+        if not p.is_symlink()
+    }
+    if (
+        products != lock.get("products")
+        or "design.tsv" not in products
+        or lock.get("schema_version") != 1
+        or not all(
+            isinstance(lock.get(k), dict) for k in ("options", "inputs", "environment")
+        )
+    ):
+        raise ValueError("Invalid sensitivity lock or changed tables")
+    return lock
 
 
 def replay(directory, output, inputs=None):
-    reports.verify(directory)
-    if (
-        not (directory / "run.lock.json").is_file()
-        or (directory / "run.lock.json").is_symlink()
-    ):
-        raise ValueError("Choose a verified pipeline directory")
-    lock = check_products(directory)
     from .cli import parser
     from .sensitivity import sensitivity
 
-    automation.prepare(
-        parser(),
-        dict(
-            command="sensitivity",
-            arguments={
-                **{k: v for k, v in lock["options"].items() if v is not None},
-                "output": str(output),
-            },
-        ),
-    )
-    if not set(lock["options"]) <= set(
-        automation.catalog(parser(), "sensitivity")["tools"][0]["inputSchema"][
-            "properties"
-        ]
-    ) - {"inputs", "output"}:
-        raise ValueError("Unexpected replay settings")
+    directory = Path(directory)
+    lock = reports.verified_lock(directory)
+    spec = automation.catalog(parser(), "sensitivity")["tools"][0]["inputSchema"]
+    fields = spec["properties"]
+    for key, value in lock["options"].items():
+        if key not in fields or key in {"inputs", "output"}:
+            raise ValueError("Unexpected replay settings")
+        if value is not None:
+            automation.validate(value, fields[key], key)
+    automation.validate(str(output), fields["output"], "output")
     if inputs is None and lock["inputs"]:
         if "inputs/PROBE-demo-v1.txt" in lock["inputs"]:
             from .example import demo
 
             return demo(output, expected=lock)
         raise ValueError("Supply the original input directory via --inputs.")
-    genus_map = (
-        directory / "genus_map.tsv" if "genus_map.tsv" in lock["products"] else None
-    )
+
+    def saved(name):
+        return directory / name if name in lock["products"] else None
+
     return sensitivity(
         output,
         inputs=inputs,
         expected=lock,
-        verified_genus=genus_map,
-        verified_taxonomy=directory / "taxonomy_assignments.tsv"
-        if "taxonomy_assignments.tsv" in lock["products"] else None,
+        verified_genus=saved("genus_map.tsv"),
+        verified_taxonomy=saved("taxonomy_assignments.tsv"),
         **lock["options"],
     )

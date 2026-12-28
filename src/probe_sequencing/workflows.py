@@ -120,21 +120,23 @@ def plan(folder, options, inventory, libs=None):
                 )
                 if pos >= 50 and mean < 25:
                     cuts[side] = min(cuts[side] or pos, pos)
+        total = sum(sizes.values())
         typical_lengths = []
         for side in range(len(cuts)):
+            histogram = Counter()
+            for pair, count in sizes.items():
+                histogram[pair[side]] += count
             cumulative = 0
-            for n in sorted({p[side] for p in sizes}):
-                cumulative += sum(v for p, v in sizes.items() if p[side] == n)
-                if cumulative * 2 >= sum(sizes.values()):
+            for n, count in sorted(histogram.items()):
+                cumulative += count
+                if cumulative * 2 >= total:
                     typical_lengths.append(n)
-                    if not cuts[side]:
-                        cuts[side] = max(50, n - 10)
+                    cuts[side] = cuts[side] or max(50, n - 10)
                     break
         suggested.append(cuts)
         lengths_by_mate.append(typical_lengths)
         lib["scores"] = scores
         lengths.append(sizes)
-        total = sum(sizes.values())
         inventory.append(
             dict(
                 sample=lib["Accession"],
@@ -565,9 +567,15 @@ def screen_length(path, cfg):
     return dest
 
 
-def prepare_cluster(libs, cfg, opts, tmp):
+def _vsearch(tmp, threads):
     def run(*args):
-        invoke(["vsearch", *args, "--quiet", "--threads", opts["threads"]], tmp)
+        invoke(["vsearch", *args, "--quiet", "--threads", threads], tmp)
+
+    return run
+
+
+def prepare_cluster(libs, cfg, opts, tmp):
+    run = _vsearch(tmp, opts["threads"])
 
     queries = {}
     stages = {}
@@ -623,8 +631,7 @@ def prepare_cluster(libs, cfg, opts, tmp):
 
 
 def discover(pooled, workflow, cfg, opts, tmp, membership=False):
-    def run(*args):
-        invoke(["vsearch", *args, "--quiet", "--threads", opts["threads"]], tmp)
+    run = _vsearch(tmp, opts["threads"])
 
     seqs = sorted(pooled, key=lambda x: (-pooled[x], x))
     with (tmp / "reads.fa").open("w") as f:
@@ -663,8 +670,7 @@ def discover(pooled, workflow, cfg, opts, tmp, membership=False):
 
 
 def recruit(queries, db, seqs, cfg, opts, tmp, assign):
-    def run(*args):
-        invoke(["vsearch", *args, "--quiet", "--threads", opts["threads"]], tmp)
+    run = _vsearch(tmp, opts["threads"])
 
     counts = {s: Counter() for s in queries}
     # Discovery and recruitment have different denominators. Never discard a
@@ -716,18 +722,13 @@ def recruit(queries, db, seqs, cfg, opts, tmp, assign):
 
 
 def cluster(libs, workflow, cfg, opts, tmp, assign):
-    def run(*args):
-        invoke(["vsearch", *args, "--quiet", "--threads", opts["threads"]], tmp)
+    run = _vsearch(tmp, opts["threads"])
 
     pooled, queries, stages = prepare_cluster(libs, cfg, opts, tmp)
     counts = {s: Counter() for s in queries}
-    if not pooled:
-        return counts, stages
-    seqs = discover(pooled, workflow, cfg, opts, tmp)
-    if not seqs:
-        return counts, stages
+    seqs = discover(pooled, workflow, cfg, opts, tmp) if pooled else []
     db = "centroids.fa"
-    if not (tmp / db).stat().st_size:
+    if not seqs or not (tmp / db).stat().st_size:
         return counts, stages
     if cfg["chimera"] != "none":
         run("--" + cfg["chimera"].split("+")[0], db, "--nonchimeras", "clean.fa")
@@ -1174,7 +1175,8 @@ def partition(gram, groups, configs):
     z = np.array(centers)
     z -= z.mean(axis=0)
     between = max(0.0, float(((z @ gram) * z).sum() / len(z)))
-    total = between + sum(x for _, x in within) / len(groups)
+    mean_within = sum(x for _, x in within) / len(groups)
+    total = between + mean_within
 
     def row(workflow, source, value, denom):
         return dict(
@@ -1186,11 +1188,11 @@ def partition(gram, groups, configs):
         )
 
     yield row("All", "Between workflows", between, total)
-    yield row("All", "Within workflows", total - between, total)
+    yield row("All", "Within workflows", mean_within, total)
     for (w, amount), p in zip(within, centers):
         idx = groups[w]
         grid = [configs[i] for i in idx]
-        if math.prod(len({c[k] for c in grid}) for k in grid[0]) != len(grid):
+        if spread.grid_size(grid) != len(grid):
             # Missing cells correlate setting contrasts. Reuse the joint split
             # without attributing shared variation twice or imputing failures.
             basis = spread.joint_basis(grid)
@@ -1386,6 +1388,59 @@ def joint_label(level):
     return " · ".join(level)
 
 
+def _assigned(stages):
+    from .spread import RESERVED
+
+    return {
+        sample: {f: n for f, n in counts.items() if n and f not in RESERVED}
+        for sample, counts in stages["final"].items()
+    }
+
+
+def _options(row, parsed):
+    for step, (method, setting) in parsed[row["run"]].items():
+        yield dict(dataset=row["dataset"], run=row["run"], step=step, method=method, setting=setting)
+
+
+def _half_runs(design, dataset, parsed, by_id, ids, standards):
+    """Use standard controls for a sampled design, matched controls for a full grid."""
+    def key(run, workflow):
+        return workflow, tuple(parsed[run].items())
+
+    controls = {
+        (key(r["run"], r["workflow"]), r["role"]): r["run"]
+        for r in design if r["dataset"] == dataset and r["role"] in ("half1", "half2")
+    }
+    keys = []
+    for run in ids:
+        workflow = by_id[run]["workflow"]
+        keys.append(key(standards.get(workflow, run), workflow))
+    return [[controls.get((k, role)) for k in keys] for role in ("half1", "half2")]
+
+
+def _workflow_distances(dataset, full, names, groups, units, sizes):
+    import numpy as np
+
+    from . import joint
+
+    distances = Counter()
+    for sample, unit in zip(names, units):
+        rows = [x[sample] for x in full]
+        counts = joint.vectors(rows, sorted({f for row in rows for f in row}), "counts")
+        relative = counts / counts.sum(axis=1, keepdims=True)
+        weight = 1 / len(sizes) / sizes[unit]
+        for j, values in enumerate((counts, relative)):
+            means = {w: values[idx].mean(axis=0) for w, idx in groups.items()}
+            for a, b in combinations(groups, 2):
+                distances[a, b, j] += float(np.abs(means[a] - means[b]).sum()) * weight
+    for a, b in combinations(groups, 2):
+        yield dict(
+            dataset=dataset, workflow_a=a, workflow_b=b,
+            mean_absolute_count_sum=distances[a, b, 0],
+            composition_moved_pct=50 * distances[a, b, 1],
+        )
+
+
 def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces=None):
     from collections import defaultdict
 
@@ -1413,20 +1468,18 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
         if not rows:
             raise ValueError("Each dataset needs primary workflows")
         sampled = "comparison" in rows[0]
+        standards = {}
         if sampled:
-            for w in {r["workflow"] for r in rows}:
-                standards = [
-                    r
-                    for r in design
-                    if r["dataset"] == d
-                    and r["workflow"] == w
-                    and r.get("comparison") == "standard"
-                ]
-                if len(standards) != 1 or standards[0]["role"] not in (
-                    "choice",
-                    "matched",
-                ):
+            for r in design:
+                if r["dataset"] != d or r.get("comparison") != "standard":
+                    continue
+                w = r["workflow"]
+                if w in standards or r["role"] not in ("choice", "matched"):
                     raise ValueError(f"Supply one standard pipeline for {w}")
+                standards[w] = r["run"]
+            for r in rows:
+                if r["workflow"] not in standards:
+                    raise ValueError(f"Supply one standard pipeline for {r['workflow']}")
         early = [
             r["sample"] for r in sections.get("sampling", []) if r.get("early_decline")
         ]
@@ -1456,10 +1509,7 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
             if not w.strip() or w == "All":
                 raise ValueError("Give each workflow a distinct name other than All")
             groups[w].append(i)
-            for k, (method, setting) in configs[i].items():
-                out["pipeline_options"].append(
-                    dict(dataset=d, run=ids[i], step=k, method=method, setting=setting)
-                )
+            out["pipeline_options"].extend(_options(r, parsed))
         for w, idx in groups.items():
             if (
                 w == "DADA2"
@@ -1467,7 +1517,7 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 and len({configs[i]["truncation"] for i in idx}) == 1
             ):
                 warnings.append(f"{d} · DADA2 cut length was not varied.")
-            size = math.prod(len({configs[i][k] for i in idx}) for k in configs[idx[0]])
+            size = spread.grid_size([configs[i] for i in idx])
             if size != len(idx) and not sampled:
                 raise ValueError(
                     f"{w} needs the complete main grid. Include failed runs and mark unusual alternatives as stress."
@@ -1496,13 +1546,7 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
             groups = defaultdict(list)
             for j, i in enumerate(keep):
                 groups[rows[i]["workflow"]].append(j)
-        full = [
-            {
-                s: {f: v for f, v in c.items() if v and f not in spread.RESERVED}
-                for s, c in matrices[i]["final"].items()
-            }
-            for i in ids
-        ]
+        full = [_assigned(matrices[i]) for i in ids]
         names = sorted(full[0])
         if any(sorted(r) != names for r in full):
             raise ValueError("Workflow samples must match")
@@ -1522,66 +1566,23 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
             finding_shares(d, ids, out, opts["case"])
         units = [blocks.get((d, s), s) for s in names]
         sizes = Counter(units)
-        distances = Counter()
-        for s, u in [] if d in depth_only else zip(names, units):
-            samples = [x[s] for x in full]
-            universe = sorted({f for x in samples for f in x})
-            a = joint.vectors(samples, universe, "counts")
-            rel = a / a.sum(axis=1, keepdims=True)
-            means = {
-                w: (a[idx].mean(axis=0), rel[idx].mean(axis=0))
-                for w, idx in groups.items()
-            }
-            weight = 1 / len(sizes) / sizes[u]
-            for left, right in combinations(groups, 2):
-                for j in (0, 1):
-                    distances[left, right, j] += (
-                        float(np.abs(means[left][j] - means[right][j]).sum()) * weight
-                    )
-        for left, right in combinations([] if d in depth_only else groups, 2):
-            out["workflow_distances"].append(
-                dict(
-                    dataset=d,
-                    workflow_a=left,
-                    workflow_b=right,
-                    mean_absolute_count_sum=distances[left, right, 0],
-                    composition_moved_pct=50 * distances[left, right, 1],
-                )
+        if d not in depth_only:
+            out["workflow_distances"].extend(
+                _workflow_distances(d, full, names, groups, units, sizes)
             )
-
         weights = [1 / len(sizes) / sizes[u] for u in units]
-        comparison_rows = [
-            r
-            for r in design
-            if r["dataset"] == d
-            and r["role"] in ("choice", "matched")
-            and statuses.get(r["run"]) == "finished"
-            and r["workflow"] in groups
+        matched = [
+            r for r in design
+            if r["dataset"] == d and r["role"] == "matched"
+            and statuses.get(r["run"]) == "finished" and r["workflow"] in groups
         ]
-        comparison_full = full + [
-            {
-                s: {f: v for f, v in c.items() if v and f not in spread.RESERVED}
-                for s, c in matrices[r["run"]]["final"].items()
-            }
-            for r in comparison_rows
-            if r["role"] == "matched"
-        ]
-        comparison_rows.sort(key=lambda r: r["role"] == "matched")
+        comparison_rows = [rows[i] for i in keep] + matched
         comparison_ids = [r["run"] for r in comparison_rows]
-        comparison_groups = defaultdict(list)
-        for i, r in enumerate(comparison_rows):
-            comparison_groups[r["workflow"]].append(i)
-            if r["role"] == "matched":
-                for k, (method, level) in parsed[r["run"]].items():
-                    out["pipeline_options"].append(
-                        dict(
-                            dataset=d,
-                            run=r["run"],
-                            step=k,
-                            method=method,
-                            setting=level,
-                        )
-                    )
+        comparison_full = full + [_assigned(matrices[r["run"]]) for r in matched]
+        comparison_groups = {w: idx.copy() for w, idx in groups.items()}
+        for i, row in enumerate(matched, len(ids)):
+            comparison_groups[row["workflow"]].append(i)
+            out["pipeline_options"].extend(_options(row, parsed))
         pairs, magnitudes = (
             ({}, {})
             if d in depth_only
@@ -1598,30 +1599,8 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 comparison_rows,
             )
         )
-        linked = {
-            (r["workflow"], tuple(parsed[r["run"]].items()), r["role"]): r["run"]
-            for r in design
-            if r["dataset"] == d
-        }
         by_id = {r["run"]: r for r in rows}
-        standards = {
-            r["workflow"]: r["run"]
-            for r in design
-            if r["dataset"] == d and r.get("comparison") == "standard"
-        }
-        halves_ids = [
-            [
-                linked.get(
-                    (
-                        by_id[i]["workflow"],
-                        tuple(parsed[standards.get(by_id[i]["workflow"], i)].items()),
-                        role,
-                    )
-                )
-                for i in ids
-            ]
-            for role in ("half1", "half2")
-        ]
+        halves_ids = _half_runs(design, d, parsed, by_id, ids, standards)
         unsupported = {
             w
             for w, idx in groups.items()
@@ -1640,22 +1619,13 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
         controls = []
         if set(groups) - unsupported:
             for half in halves_ids:
-                # Equal placeholders preserve array coordinates only. Never report their reference.
-                controls.append(
-                    [
-                        full[i]
-                        if by_id[ids[i]]["workflow"] in unsupported
-                        else {
-                            s: {
-                                f: v
-                                for f, v in x.items()
-                                if f not in spread.RESERVED and v
-                            }
-                            for s, x in matrices[r]["final"].items()
-                        }
-                        for i, r in enumerate(half)
-                    ]
-                )
+                # Standard splits may be shared by all settings of a workflow.
+                assigned = {}
+                for i, run in enumerate(half):
+                    if by_id[ids[i]]["workflow"] not in unsupported and run not in assigned:
+                        assigned[run] = _assigned(matrices[run])
+                # Placeholders preserve array positions. Their noise is withheld.
+                controls.append([assigned.get(run, full[i]) for i, run in enumerate(half)])
         from . import diagnostics, effects
 
         if sampled and controls and d not in depth_only:
@@ -1731,16 +1701,10 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces
             noise = np.zeros_like(gram) if controls and not sampled else None
             for s, u in zip(names, units):
                 samples = [x[s] for x in full]
-                universe = (
-                    features
-                    if metric == "zeros"
-                    else sorted({f for x in samples for f in x})
-                )
                 halves = [] if sampled else [[v[s] for v in x] for x in controls]
-                if halves and metric not in ("depth", "richness", "zeros"):
-                    universe = sorted(
-                        set(universe) | {f for x in halves for y in x for f in y}
-                    )
+                universe = features
+                if metric not in ("depth", "richness", "zeros"):
+                    universe = sorted({f for panel in [samples, *halves] for x in panel for f in x})
                 g, reference = joint.sample_grams(samples, universe, halves, metric)
                 if reference is not None:
                     noise += reference / (len(sizes) * sizes[u])

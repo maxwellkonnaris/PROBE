@@ -12,7 +12,7 @@ METRICS = ("depth", "richness", "composition", "counts")
 
 def stable_mean(values):
     # Preserve exact equality for constant non-binary fractions.
-    return values[0] if all(x == values[0] for x in values) else fmean(values)
+    return values[0] if min(values) == max(values) else math.fsum(values) / len(values)
 
 
 def components(groups):
@@ -326,6 +326,11 @@ def summarize(
     )
 
 
+def grid_size(configs):
+    """Number of possible combinations of the observed levels of each setting."""
+    return math.prod(len({c[key] for c in configs}) for key in configs[0])
+
+
 def joint_basis(configs, weights=None):
     """Orthogonal method and nested setting contrasts on observed pipelines."""
     import numpy as np
@@ -445,7 +450,7 @@ def chance_adjusted(configs, basis, energy):
 
     n = len(configs)
     df = n - 1 - basis[3]
-    if df <= 0 or math.prod(len({c[k] for c in configs}) for k in configs[0]) == n:
+    if df <= 0 or grid_size(configs) == n:
         return energy
     ranks = []
     for step, kind in basis[2][:-1]:

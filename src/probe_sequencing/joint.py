@@ -140,7 +140,23 @@ def sample_grams(rows, features, halves, metric):
     # Center before taking products so invariant large counts do not mask small changes.
     def gram(y):
         centered = y - y[0]
-        return centered @ centered.T
+        result = centered @ centered.T
+        if metric in ("counts", "depth") and math.ulp(result.diagonal().max()) > 1e-6:
+            # Zero-sum contrasts also work on −½ squared distances. Recompute
+            # close pairs directly when subtraction could erase a small change.
+            import numpy as np
+
+            norms = result.diagonal().copy()
+            result -= norms[:, None] / 2
+            result -= norms[None, :] / 2
+            np.fill_diagonal(result, 0)
+            for i in range(1, len(y)):
+                close = np.flatnonzero(-result[i, :i] <= 1e-6 * (norms[i] + norms[:i]))
+                if close.size:
+                    delta = y[close] - y[i]
+                    distances = np.einsum("ij,ij->i", delta, delta)
+                    result[i, close] = result[close, i] = -0.5 * distances
+        return result
 
     noise = None
     if halves:
@@ -166,9 +182,7 @@ def partition(
 ):
     import numpy as np
 
-    partial = math.prod(len({c[k] for c in configs}) for k in configs[0]) != len(
-        configs
-    )
+    partial = spread.grid_size(configs) != len(configs)
     retained = {}
     store_matrices = partial and refits is None
     energies = defaultdict(list)
@@ -1041,7 +1055,7 @@ def analyze(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 traces or {},
                 len(ids),
             )
-        size = math.prod(len({c[k] for c in configs}) for k in configs[0])
+        size = spread.grid_size(configs)
         if not matched:
             warnings.append(
                 f"{d} · No pair differs in only one option. Zero and finding changes cannot be assigned to a step."
