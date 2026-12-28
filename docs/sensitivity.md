@@ -10,6 +10,8 @@ probe replay review -o repeat
 
 Open `review/report.html` offline. The first chart ranks final relative abundance. Click a bar to inspect the tested settings, background range and features. Switch to depth, number of features present or feature counts. Compare the intermediate and final views to see whether downstream processing attenuated a change. Inspect empty samples, missing controls and omissions before interpreting ranks. The [matrix benchmark](benchmark.md) still provides paired tests, detection and profile distances for named pipelines.
 
+Use sample IDs and workflow names without leading or trailing spaces. In wide TSV matrices, sample names that collide with metadata columns (`dataset`, `feature`, `genus`, `run`) get a `sample:` prefix, repeated if necessary to keep the headers unique. The original sample IDs remain in long tables and BIOM exports. Imported workflow names cannot be `All`, `workflows_not`, `mean_reads_when`, `pipelines`, `samples` or `workflows`. PROBE reserves the dataset suffix ` · genus` for its genus comparison.
+
 ## Compare complete workflows
 
 Use `sensitivity --workflows` for demultiplexed, consistently oriented Phred+33 amplicons in a dedicated folder. Supply the longest expected **primer-free** insert, including biological length variation, for paired reads. Replace 260 below with your assay's upper bound. Omit the length for single-end reads.

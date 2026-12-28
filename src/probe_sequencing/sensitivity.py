@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from importlib.resources import files
 from pathlib import Path
 
-from . import amplicons, pipelines, reads, reports, spread, tables, tools
+from . import amplicons, automation, pipelines, reads, reports, spread, tables, tools
 
 ASSAYS = ("amplicon", "shotgun", "bulk", "singlecell", "post")
 ROLES = ("choice", "repeat1", "repeat2", "half1", "half2")
@@ -34,9 +34,12 @@ def number(v):
 
 def records(folder, file, columns):
     if folder and (folder / file).is_file():
-        for r in tables.rows(folder / file, columns.split()):
-            if any(not r[k].strip() for k in columns.split()):
+        keys = columns.split()
+        for r in tables.rows(folder / file, keys):
+            if any(not r[k].strip() for k in keys):
                 raise ValueError(f"Missing required value in {file}")
+            if "sample" in keys and r["sample"] != r["sample"].strip():
+                raise ValueError(f"Remove leading or trailing spaces from sample IDs in {file}")
             yield r
 
 
@@ -59,7 +62,15 @@ def sample_labels(folder):
 def imported(folder, joint=False):
     design = list(records(folder, "design.tsv", "run dataset"))
     for row in design:
+        if row["dataset"].strip().endswith(" · genus"):
+            raise ValueError("The dataset suffix ' · genus' is reserved for genus results")
         if joint and "workflow" in row:
+            workflow = row["workflow"]
+            if workflow != workflow.strip():
+                raise ValueError("Remove surrounding spaces from workflow names in design.tsv")
+            # These names would overwrite fixed *_found columns in feature_presence.tsv.
+            if workflow in {"pipelines", "workflows", "workflows_not", "samples", "mean_reads_when"}:
+                raise ValueError(f"Reserved workflow name in design.tsv: {workflow}")
             for key, value in dict(
                 background=row["run"],
                 step="joint",
@@ -77,6 +88,10 @@ def imported(folder, joint=False):
     keys = set()
     backgrounds = {}
     for r in design:
+        if joint or "configuration" in r:
+            config = json.loads(
+                r.get("configuration", "null"), object_pairs_hook=automation.unique_fields
+            )
         if joint:
             if r.setdefault("role", "choice") not in (
                 ("choice", "matched", "stress", "lulu", "half1", "half2")
@@ -84,11 +99,10 @@ def imported(folder, joint=False):
                 else (*ROLES, "matched")
             ):
                 raise ValueError("Unknown control role")
-            if not isinstance(json.loads(r.get("configuration", "null")), dict):
+            if not isinstance(config, dict):
                 raise ValueError("Joint design requires a configuration object per row")
             continue
         if "configuration" in r:
-            config = json.loads(r["configuration"])
             if not isinstance(config, dict) or r["step"] not in config:
                 raise ValueError("Configuration must include the varied step")
             config.pop(r["step"])
@@ -180,12 +194,31 @@ def imported(folder, joint=False):
             matrices.pop(run, None)
             statuses[run] = r.get("reason") or "Upstream failure"
         else:
+            final = matrices.get(run, {}).get("final", {})
+            if r["status"] == "empty" and final and all(
+                any(n and f not in spread.RESERVED for f, n in counts.items())
+                for counts in final.values()
+            ):
+                raise ValueError(f"{run} is marked empty but all samples have assigned counts")
             statuses[run] = ""
-    for r in design:
-        name = r["run"]
-        if not matrices.get(name, {}).get("final"):
-            matrices.pop(name, None)
+    for run in runs:
+        if not matrices.get(run, {}).get("final"):
+            matrices.pop(run, None)
     return design, matrices, tracking, mappings, statuses
+
+
+def _validate_workflows(folder, design):
+    from .workflows import is_deblur
+
+    if not (folder / "counts.tsv").is_file():
+        raise ValueError("Supply counts.tsv for workflow imports")
+    for row in design:
+        if not row.get("workflow") or not row.get("reason", "").strip():
+            raise ValueError("Workflow imports require workflow and reason for each run")
+        if is_deblur(row) and row["role"] != "stress":
+            mode = json.loads(row["configuration"]).get("input")
+            if isinstance(mode, list) and mode[-1:] == ["forward"]:
+                raise ValueError("Use role stress for forward-only Deblur comparisons.")
 
 
 def sequence_datasets(design, mappings):
@@ -375,17 +408,12 @@ def output_rows(design, matrices, errors, truth):
                     )
                 )
                 ref = truth.get((info["dataset"], s))
-                if ref and total and sum(ref.values()):
-                    tv = (
-                        sum(
-                            abs(
-                                valid.get(k, 0) / total
-                                - ref.get(k, 0) / sum(ref.values())
-                            )
-                            for k in valid.keys() | ref.keys()
-                        )
-                        / 2
-                    )
+                reference_depth = sum(ref.values()) if ref else 0
+                if total and reference_depth:
+                    tv = sum(
+                        abs(valid.get(k, 0) / total - ref.get(k, 0) / reference_depth)
+                        for k in valid.keys() | ref.keys()
+                    ) / 2
                     accuracy.append(
                         dict(run=run, stage=stage, sample=s, truth_distance=tv)
                     )
@@ -528,6 +556,42 @@ def runtime(options):
     return env
 
 
+def _environment(opts, folder, tax_refs, trimmed):
+    workflows = opts.get("workflows")
+    extras = any(opts.get(name) for name in ("swarm", "mothur", "deblur"))
+    genus = workflows and any((folder / name).exists() for name in ("genus.fa", "genus.fa.gz"))
+    env = runtime({
+        **opts,
+        "vsearch": opts["vsearch"] or extras,
+        "dada2": opts["dada2"] or tax_refs or genus,
+    })
+    if extras:
+        from . import extra_workflows
+
+        env.update(extra_workflows.versions(opts))
+    if trimmed:
+        from . import preparation
+
+        env["cutadapt"] = preparation.tool_version("cutadapt")
+    if opts["joint"]:
+        try:
+            import numpy as np
+        except ImportError as exc:
+            raise ImportError(
+                "Joint comparisons need NumPy. Install the probe-sequencing wheel with dependencies."
+            ) from exc
+        env["numpy"] = np.__version__
+        if workflows and shutil.which("vsearch") and "vsearch_sha256" not in env:
+            env["resolution_vsearch_sha256"] = reads.fingerprint(
+                shutil.which("vsearch")
+            )
+    if opts["case"] or opts.get("null_splits") or (tax_refs and (folder / "groups.tsv").exists()):
+        from . import aldex
+
+        env["aldex"] = aldex.runtime()
+    return env
+
+
 def decisions(result, status, design, inventory=()):
     """Descriptive triage. A comparison with a noise reference is not a test."""
 
@@ -638,13 +702,14 @@ def export_matrix(root, run, matrices):
             if v and f not in spread.RESERVED
         }
     )
-    if not features or "feature" in samples:
-        raise ValueError(
-            "Need nonempty assigned counts and sample IDs distinct from feature"
-        )
+    if not features:
+        raise ValueError("Need nonempty assigned counts")
+    from .diagnostics import sample_columns
+
+    headers = dict(zip(samples, sample_columns(samples)))
     tables.write_rows(
         root / "matrix.tsv",
-        ({"feature": f, **{s: cols[s].get(f, 0) for s in samples}} for f in features),
+        ({"feature": f, **{headers[s]: cols[s].get(f, 0) for s in samples}} for f in features),
     )
     ids = {f: i for i, f in enumerate(features)}
     data = [
@@ -678,6 +743,326 @@ def export_matrix(root, run, matrices):
             stream,
             allow_nan=False,
         )
+
+
+def _separate_controls(root, negatives, matrices, traces, inventory, tracking, extra_tables, mappings):
+    controls = {}
+    for run, data in matrices.items():
+        for stage, cols in data.items():
+            removed = {
+                s: cols.pop(s) for s in sorted(negatives.intersection(cols))
+            }
+            if removed:
+                controls.setdefault(run, {})[stage] = removed
+    if controls:
+        tables.write_rows(root / "negative_counts.tsv", long_rows(controls))
+    for name, rows in [
+        ("sampling", inventory),
+        ("step_reads", tracking),
+        ("quality_bins", extra_tables.get("quality_bins", [])),
+    ]:
+        extra_tables["negative_" + name] = [
+            r for r in rows if r["sample"] in negatives
+        ]
+        rows[:] = [r for r in rows if r["sample"] not in negatives]
+    for labels, indices in traces.values():
+        for sample in negatives:
+            indices.pop(sample, None)
+    if not mappings:
+        return mappings
+    remaining = {
+        (run, feature)
+        for run, stages in matrices.items()
+        for samples in stages.values()
+        for counts in samples.values()
+        for feature in counts
+    }
+    return {key: value for key, value in mappings.items() if key in remaining}
+
+
+def _align_features(folder, design, matrices, mappings, truth, opts, precomputed):
+    align = set()
+    if precomputed:
+        if not (folder / "counts.tsv").is_file():
+            align = {r["dataset"] for r in design}
+        elif not (folder / "feature_map.tsv").is_file():
+            core = [r for r in design if r["role"] not in ("matched", "stress")]
+            core_ids = {r["run"] for r in core}
+            align = sequence_datasets(
+                core, {k: v for k, v in mappings.items() if k[0] in core_ids}
+            )
+            if (
+                len(core) < len(design)
+                and sequence_datasets(design, mappings) - align
+            ):
+                raise ValueError(
+                    "Extra runs introduced different DNA lengths. Supply feature_map.tsv to preserve estimation coordinates."
+                )
+            if any(dataset in align for dataset, sample in truth):
+                raise ValueError(
+                    "Supply feature_map.tsv to put variable-length sequences and truth.tsv on the same coordinates"
+                )
+    elif (
+        not opts["demo"]
+        and not (folder / "reference.tsv").is_file()
+        and not any((folder / "databases").glob("*.tsv"))
+    ):
+        align = {opts.get("dataset_name", "Reads")}
+    if align and any(d in align for d, s in truth):
+        raise ValueError(
+            "Supply reference.tsv or feature_map.tsv to align truth and sequence identifiers"
+        )
+    regions = {}
+    depth_only = set()
+    for d in sorted(align):
+        subset = [r for r in design if r["dataset"] == d]
+        if opts.get("workflows") and not any(r["role"] == "choice" for r in subset):
+            continue
+        region = amplicons.align_features(subset, matrices, mappings)
+        if region and region["features"]:
+            regions[d] = region
+        else:
+            depth_only.add(d)
+    if depth_only and (opts["case"] or opts.get("null_splits")):
+        raise ValueError(
+            "ALDEx3 comparison requires a shared region or an explicit feature map"
+        )
+    return align, regions, depth_only
+
+
+def _sample_blocks(folder, design, matrices, negatives, excluded, opts):
+    blocks = {}
+    for r in records(folder, "blocks.tsv", "dataset sample block"):
+        if r["sample"] in negatives or (r["dataset"], r["sample"]) in excluded:
+            continue
+        key = r["dataset"], r["sample"]
+        if key in blocks:
+            raise ValueError("Duplicate biological unit assignment")
+        blocks[key] = r["block"]
+    if blocks and any(
+        (r["dataset"], s) not in blocks
+        for r in design
+        for cols in matrices.get(r["run"], {}).values()
+        for s in cols
+    ):
+        raise ValueError(
+            f"Missing {opts.get('block_name', 'sampling unit')} for one or more samples"
+        )
+    return blocks
+
+
+def _cell_retention(folder, design):
+    cells = []
+    for r in records(folder, "cells.tsv", "run sample cell kept"):
+        if r["kept"] not in ("0", "1"):
+            raise ValueError("Cell retention requires kept=0 or 1")
+        cells.append(r)
+    if cells:
+        ids = {r["run"] for r in design}
+        keys = {(r["run"], r["sample"], r["cell"]) for r in cells}
+        if len(keys) != len(cells) or any(k[0] not in ids for k in keys):
+            raise ValueError("Duplicate cell ID or unknown cell run")
+    return cells
+
+
+def _write_tables(root, sections, workflows):
+    from . import diagnostics
+
+    owners = {r["run"]: r["workflow"] for r in sections["design"]} if workflows else {}
+    for name, rows in sections.items():
+        if rows:
+            if workflows and name in (
+                "run_status",
+                "genus_status",
+                "sample_metrics",
+                "step_reads",
+                "counts",
+                "feature_map",
+                "count_hashes",
+            ):
+                rows = (dict(r, workflow=owners[r["run"]]) for r in rows)
+            tables.write_rows(root / (name + ".tsv"), rows)
+    if workflows:
+        diagnostics.write_matrices(root, sections)
+        diagnostics.write_depths(root, sections)
+
+
+def _write_lock(root, opts, hashes, env, expected):
+    products = {p.name: reads.fingerprint(p) for p in sorted(root.glob("*.tsv"))}
+    if expected and expected["products"] != products:
+        raise ValueError("Analytical tables differ from the locked experiment")
+    lock = dict(
+        recipe="sensitivity",
+        schema_version=1,
+        options=opts,
+        inputs=hashes,
+        environment=env,
+        products=products,
+    )
+    with tables.output(root / "run.lock.json") as f:
+        json.dump(lock, f, indent=2, allow_nan=False)
+
+
+def _report_summary(folder, root, opts, sections, blocks, depth_only, mode, panel_notes):
+    from . import nulls, study
+
+    design, status = sections["design"], sections["run_status"]
+    case, control = opts["case"], opts["control"]
+    joint = opts["joint"]
+    summary = dict(
+        studies=study.describe(
+            sections,
+            bool(folder and (folder / "groups.tsv").is_file()),
+            case,
+            control,
+            blocks,
+        ),
+        taxon_headlines={
+            r["dataset"]: r["headline"]
+            for r in study.overview(sections["taxon_sources"])
+        },
+        runs=len(design),
+        failed=sum(x["status"] == "failed" for x in status),
+        empty=sum(x["status"] == "empty" for x in status),
+        omitted=len(sections["omitted"]),
+        datasets=len({r["dataset"] for r in design}),
+        mode=mode,
+    )
+    if opts.get("null_splits"):
+        owners = {r["run"]: r["dataset"] for r in design}
+        summary["null_note"] = nulls.note(opts, blocks)
+        summary["null_plan"] = {
+            r["dataset"]: r["message"] for r in sections["null_plan"]
+        }
+        summary["null_results"] = [
+            dict(dataset=owners[r["run"]], **r) for r in sections["null_splits"]
+        ]
+    failed = summary["empty"] + summary["failed"]
+    warnings = list(panel_notes)
+    if opts.get("workflows"):
+        selected = {r["workflow"] for r in design if r["role"] == "choice"}
+        if (root / "dada2_model_warnings.tsv").is_file():
+            warnings.append(
+                "DADA2 used standard error estimation where adjacent quality bins were unavailable. See dada2_model_warnings.tsv."
+            )
+        for row in records(
+            folder, "noise_validation.tsv", "workflow pool outcome status"
+        ):
+            if row["workflow"] not in selected or row["status"] == "pass":
+                continue
+            ratio = row.get("ratio") or "unavailable"
+            warnings.append(
+                f"{row['workflow']} · {row['pool']} · {row['outcome']} · "
+                f"Split-half calibration warning. Estimated / observed noise was {ratio}. "
+                "Interpret read-sampling variation cautiously for this workflow."
+            )
+    for d in sorted(depth_only):
+        warnings.append(
+            f"Warning: {d} has no usable shared region of at least 50 bases. Only assigned depth is ranked. Provide a feature map to compare features."
+        )
+    if mode == "Imported" and sections["shared_regions"] and (folder / "counts.tsv").is_file():
+        warnings.append(
+            "Variable-length DNA was matched assuming a common forward start and orientation. Check shared_regions.tsv or provide feature_map.tsv."
+        )
+    if any(r["sampled_out"] for r in sections["sampling"]):
+        warnings.append(
+            "Shares apply to the sampled depth. Recheck the ranking at full depth."
+            if joint
+            else "Verdicts apply to sampled depth. Projected split noise assumes stable composition and linear yield. Re-run at full depth to check the ranking."
+        )
+    affected = sum(
+        s["status"] != "finished"
+        for r, s in zip(design, status)
+        if r["role"] == "choice"
+    )
+    choices = sum(r["role"] == "choice" for r in design)
+    if failed * 2 >= len(status) or (choices and affected * 2 >= choices):
+        warnings.append(
+            f"Warning: {failed} of {len(status)} runs failed or contained empty samples. Review read retention and settings before drawing conclusions."
+        )
+    if not joint and not sections["step_impact"]:
+        warnings.append(
+            "No complete comparisons. Inspect the design, samples and run status."
+        )
+    if case and any(r["status"] != "tested" for r in sections["conclusion_runs"]):
+        warnings.append(
+            "ALDEx3 could not test every requested run. See conclusion_runs.tsv."
+        )
+    summary["warnings"] = warnings
+    return summary
+
+
+def _pilot_report(root, opts, sections, summary, observations, regions, precomputed):
+    def columns(table, names):
+        keys = names.split()
+        return [[row[k] for k in keys] for row in sections.get(table, [])]
+
+    design = sections["design"]
+    plot = dict(
+        decisions=sections["decisions"],
+        low_half_depth=spread.LOW_HALF_DEPTH,
+        regions={d: [r["start"], r["end"]] for d, r in regions.items()},
+        sampling=sections["sampling"],
+        conclusions=sections.get("conclusions", []),
+        effects=columns("pipeline_effects", "dataset feature run mean_log2_effect p_adj_bh"),
+        conclusion_runs=sections.get("conclusion_runs", []),
+        omitted=sections["omitted"],
+        impact=sections["step_impact"],
+        backgrounds=sections["backgrounds"],
+        catalog=catalog(opts["assay"]),
+        methods=sections["method_results"],
+        observations=observations,
+        tools=sections["tool_sensitivity"],
+        sensitivity=columns(
+            "sample_sensitivity", "dataset step background stage measure sample across within"
+        ),
+        units=design[0].get("units", "counts") if precomputed else "fragments",
+        runs=[
+            dict(**r, outcome=s["status"], message=s["reason"])
+            for r, s in zip(design, sections["run_status"])
+        ],
+        top=top_features(sections["feature_sensitivity"]),
+    )
+    notes = [
+        "Verdicts count backgrounds whose spread exceeds their own split and rerun references. Each assessed background counts once. Backgrounds reuse samples and are not independent replications.",
+        "The bars describe variation over the tested choices. Each method has equal weight and its settings divide that weight equally. Differences also depend on the range and stringency of those settings.",
+        f"A background holds other processing choices fixed. Method means average the settings in that background. The outcome tables show observed sample totals and averages before weighting by {opts.get('block_name', 'sampling unit')}.",
+        "A missing split control means no sampling-noise estimate. Reruns describe repeatability only. Split differences in counts and proportions are scaled to full depth assuming independent sampling. Richness remains a half-depth diagnostic.",
+        "Intervals require six or more independent units with the same unit set across backgrounds. Noise comparisons are descriptive, not formal tests or evidence of equivalence.",
+        f"Each sample contributes equally unless repeated measures are grouped by {opts.get('block_name', 'sampling unit')}. Intervals resample independent units and hold backgrounds fixed.",
+        "Empty samples contribute to depth and richness. Their proportions are undefined. Failed sweeps are listed separately. An unavailable floor is not zero.",
+        "The pilot compares observed sequence identities unless a mapping is provided. Different trimmed lengths can create different features. Sensitivity alone cannot identify the most accurate choice.",
+    ]
+    previews = [
+        dict(
+            name=k,
+            rows=sections[k][:200],
+            total=len(sections[k]),
+            columns=len(sections[k][0]),
+        )
+        for k in (
+            "step_impact",
+            "method_results",
+            "sample_sensitivity",
+            "omitted",
+            "sampling",
+            "decisions",
+            "conclusions",
+            "conclusion_runs",
+        )
+        if sections.get(k)
+    ]
+    return reports.save(
+        root,
+        "sensitivity",
+        "Step sensitivity",
+        summary,
+        {},
+        notes,
+        opts,
+        plot=plot,
+        previews=previews,
+    )
 
 
 def sensitivity(
@@ -771,14 +1156,14 @@ def sensitivity(
         raise ValueError(
             "Set a positive sample limit and a mismatch rate between 0 and 0.2"
         )
+    if not math.isfinite(gamma) or gamma < 0:
+        raise ValueError("Use a finite, nonnegative gamma")
     if (case is not None or control is not None) and (
         not case
         or not control
         or case == control
         or demo
         or not 2 <= da_draws <= 100000
-        or not math.isfinite(gamma)
-        or gamma < 0
     ):
         raise ValueError(
             "Provide distinct --case and --control with groups.tsv, valid draws and nonnegative gamma"
@@ -799,13 +1184,7 @@ def sensitivity(
     if null_splits is not None:
         from . import nulls
 
-        if (
-            null_splits < 1
-            or plan_only
-            or not 2 <= da_draws <= 100000
-            or not math.isfinite(gamma)
-            or gamma < 0
-        ):
+        if null_splits < 1 or plan_only or not 2 <= da_draws <= 100000:
             raise ValueError(
                 "Use positive --null-splits with valid ALDEx3 settings outside plan mode."
             )
@@ -835,7 +1214,7 @@ def sensitivity(
             or demo
             or not dataset_name.strip()
             or any(c in dataset_name for c in "\r\n\t")
-            or dataset_name.endswith(" · genus")
+            or dataset_name.strip().endswith(" · genus")
         ):
             raise ValueError(
                 "Use a nonempty, single-line --dataset-name for FASTQ inputs."
@@ -861,23 +1240,20 @@ def sensitivity(
         raise ValueError(
             "Select additional tools only with --workflows and FASTQ inputs"
         )
+    if workflows and demo:
+        raise ValueError("Use --demo without --workflows or --only. Run probe demo for the workflow example.")
     tax_refs = False
     if workflows:
         from . import taxonomy
         from . import workflows as wf
 
         tax_refs = any(active for *_, active in taxonomy.references(folder, include_candidates))
-        if (
-            not precomputed
-            and not demo
-            and any(
-                (folder / name).is_file() for name in ("feature_map.tsv", "counts.tsv")
-            )
+        if not precomputed and any(
+            (folder / name).is_file() for name in ("feature_map.tsv", "counts.tsv")
         ):
             raise ValueError("Supply design.tsv to compare imported workflow counts")
         if (
-            demo
-            or steps
+            steps
             or limit is not None
             or finding_draws
             or assay != "amplicon"
@@ -898,17 +1274,9 @@ def sensitivity(
             vsearch = "UNOISE" in selected or "OTU" in selected
             swarm, mothur, deblur = (w in selected for w in wf.NAMES[3:])
         joint = True
-        if (
-            any(
-                (
-                    include_candidates and not tax_refs,
-                    deblur_forward,
-                    index_design,
-                    length_range,
-                    remove_archaea,
-                )
-            )
-            and precomputed
+        if precomputed and (
+            (include_candidates and not tax_refs)
+            or deblur_forward or index_design or length_range or remove_archaea
         ):
             raise ValueError("New workflow settings require FASTQ inputs.")
         if length_range and (
@@ -974,6 +1342,7 @@ def sensitivity(
     negatives = cleanup.negative_samples(folder) if workflows else set()
     inventory = []
     extra_tables = {}
+    scratch = None
     if workflows and not precomputed:
         from tempfile import TemporaryDirectory
 
@@ -1012,7 +1381,7 @@ def sensitivity(
                     dict(runs=len(design), libraries=len(libs)),
                     dict(
                         design=design,
-                        **plan_tables,
+                        **extra_tables,
                         requirements=[
                             dict(
                                 status="optional"
@@ -1023,8 +1392,6 @@ def sensitivity(
                             for m in missing
                         ],
                         workflows=levels,
-                        workflow_levels=levels,
-                        quality_bins=quality,
                         sampling=inventory,
                     ),
                     [
@@ -1034,67 +1401,18 @@ def sensitivity(
                     ],
                     opts,
                 )
-    env = runtime(
-        {
-            **opts,
-            "vsearch": vsearch or swarm or mothur or deblur,
-            "dada2": dada2
-            or bool(
-                workflows
-                and (tax_refs or any((folder / n).exists() for n in ("genus.fa", "genus.fa.gz")))
-            ),
-        }
-    )
-    if swarm or mothur or deblur:
-        from . import extra_workflows
-
-        env.update(extra_workflows.versions(opts))
-    if workflows and not precomputed and scratch:
-        env["cutadapt"] = preparation.tool_version("cutadapt")
-    if joint:
-        try:
-            import numpy as np
-        except ImportError as exc:
-            raise ImportError(
-                "Joint comparisons need NumPy. Install the probe-sequencing wheel with dependencies."
-            ) from exc
-        env["numpy"] = np.__version__
-        if workflows and shutil.which("vsearch") and "vsearch_sha256" not in env:
-            env["resolution_vsearch_sha256"] = reads.fingerprint(
-                shutil.which("vsearch")
-            )
-    if case or null_splits or (tax_refs and (folder / "groups.tsv").exists()):
-        from . import aldex
-
-        env["aldex"] = aldex.runtime()
+    env = _environment(opts, folder, tax_refs, bool(scratch))
     if expected and (env != expected["environment"] or hashes != expected["inputs"]):
         raise ValueError("Runtime or inputs changed since the original experiment")
     with tools.workdir(output) as root:
         traces = {} if joint else None
+        truth = {}
         if precomputed:
             design, matrices, tracking, mappings, errors = imported(folder, joint)
             if workflows:
-                if not (folder / "counts.tsv").is_file():
-                    raise ValueError("Supply counts.tsv for workflow imports")
-                if any(
-                    not r.get("workflow") or not r.get("reason", "").strip()
-                    for r in design
-                ):
-                    raise ValueError(
-                        "Workflow imports require workflow and reason for each run"
-                    )
-                for row in design:
-                    if wf.is_deblur(row) and row["role"] != "stress":
-                        deblur_input = json.loads(row["configuration"]).get("input")
-                        if isinstance(deblur_input, list) and deblur_input[-1:] == [
-                            "forward"
-                        ]:
-                            raise ValueError(
-                                "Use role stress for forward-only Deblur comparisons."
-                            )
+                _validate_workflows(folder, design)
                 if not negatives:
                     shutil.copyfile(folder / "counts.tsv", root / "native_counts.tsv")
-            truth = {}
         elif workflows:
             tables.write_rows(root / "planned.tsv", design)
             tables.write_rows(root / "workflows.tsv", levels)
@@ -1112,43 +1430,14 @@ def sensitivity(
             )
             if scratch:
                 scratch.cleanup()
-            truth = {}
         else:
             design, matrices, tracking, mappings, errors, truth = pilot(
                 folder, opts, inventory, traces
             )
         if negatives:
-            controls = {}
-            for run, data in matrices.items():
-                for stage, cols in data.items():
-                    removed = {
-                        s: cols.pop(s) for s in sorted(negatives.intersection(cols))
-                    }
-                    if removed:
-                        controls.setdefault(run, {})[stage] = removed
-            if controls:
-                tables.write_rows(root / "negative_counts.tsv", long_rows(controls))
-            for name, rows in [
-                ("sampling", inventory),
-                ("step_reads", tracking),
-                ("quality_bins", extra_tables.get("quality_bins", [])),
-            ]:
-                extra_tables["negative_" + name] = [
-                    r for r in rows if r["sample"] in negatives
-                ]
-                rows[:] = [r for r in rows if r["sample"] not in negatives]
-            for labels, indices in traces.values():
-                for sample in negatives:
-                    indices.pop(sample, None)
-            mappings = {
-                (run, f): target
-                for (run, f), target in mappings.items()
-                if any(
-                    f in c
-                    for cols in matrices.get(run, {}).values()
-                    for c in cols.values()
-                )
-            }
+            mappings = _separate_controls(
+                root, negatives, matrices, traces, inventory, tracking, extra_tables, mappings
+            )
         if workflows and matrices and (not precomputed or negatives):
             tables.write_rows(root / "native_counts.tsv", long_rows(matrices))
         for r in records(folder, "truth.tsv", "dataset sample feature count"):
@@ -1169,52 +1458,9 @@ def sensitivity(
                 r["run"]: r["sha256"]
                 for r in diagnostics.fingerprints(design, matrices)
             }
-        align = set()
-        if precomputed:
-            if not (folder / "counts.tsv").is_file():
-                align = {r["dataset"] for r in design}
-            elif not (folder / "feature_map.tsv").is_file():
-                core = [r for r in design if r["role"] not in ("matched", "stress")]
-                core_ids = {r["run"] for r in core}
-                align = sequence_datasets(
-                    core, {k: v for k, v in mappings.items() if k[0] in core_ids}
-                )
-                if (
-                    len(core) < len(design)
-                    and sequence_datasets(design, mappings) - align
-                ):
-                    raise ValueError(
-                        "Extra runs introduced different DNA lengths. Supply feature_map.tsv to preserve estimation coordinates."
-                    )
-                if any(dataset in align for dataset, sample in truth):
-                    raise ValueError(
-                        "Supply feature_map.tsv to put variable-length sequences and truth.tsv on the same coordinates"
-                    )
-        elif (
-            not demo
-            and not (folder / "reference.tsv").is_file()
-            and not any((folder / "databases").glob("*.tsv"))
-        ):
-            align = {opts.get("dataset_name", "Reads")}
-        if align and any(d in align for d, s in truth):
-            raise ValueError(
-                "Supply reference.tsv or feature_map.tsv to align truth and sequence identifiers"
-            )
-        regions = {}
-        depth_only = set()
-        for d in sorted(align):
-            subset = [r for r in design if r["dataset"] == d]
-            if workflows and not any(r["role"] == "choice" for r in subset):
-                continue
-            region = amplicons.align_features(subset, matrices, mappings)
-            if region and region["features"]:
-                regions[d] = region
-            else:
-                depth_only.add(d)
-        if depth_only and (case or null_splits):
-            raise ValueError(
-                "ALDEx3 comparison requires a shared region or an explicit feature map"
-            )
+        align, regions, depth_only = _align_features(
+            folder, design, matrices, mappings, truth, opts, precomputed
+        )
         excluded, panel_notes = set(), []
         if workflows:
             from . import experiment, presence
@@ -1252,56 +1498,18 @@ def sensitivity(
                 ]
             for note in panel_notes:
                 print(note, file=sys.stderr)
-        blocks = {}
-        for r in records(folder, "blocks.tsv", "dataset sample block"):
-            if r["sample"] in negatives or (r["dataset"], r["sample"]) in excluded:
-                continue
-            key = r["dataset"], r["sample"]
-            if key in blocks:
-                raise ValueError("Duplicate biological unit assignment")
-            blocks[key] = r["block"]
-        if blocks and any(
-            (r["dataset"], s) not in blocks
-            for r in design
-            for cols in matrices.get(r["run"], {}).values()
-            for s in cols
-        ):
-            raise ValueError(
-                f"Missing {opts.get('block_name', 'sampling unit')} for one or more samples"
-            )
+        blocks = _sample_blocks(folder, design, matrices, negatives, excluded, opts)
         status, samples, accuracy = output_rows(design, matrices, errors, truth)
-        depths = {r["sample"]: r["available"] / r["analyzed"] for r in inventory}
-        result = (
-            dict(
-                step_impact=[],
-                omitted=[],
-                backgrounds=[],
-                sample_sensitivity=[],
-                feature_sensitivity=[],
+        if joint:
+            result = dict(step_impact=[], omitted=[], backgrounds=[],
+                          sample_sensitivity=[], feature_sensitivity=[])
+        else:
+            depths = {r["sample"]: r["available"] / r["analyzed"] for r in inventory}
+            result = spread.summarize(
+                design, matrices, blocks, seed, draws, depths, depth_only=depth_only
             )
-            if joint
-            else spread.summarize(
-                design,
-                matrices,
-                blocks,
-                seed,
-                draws,
-                depths,
-                depth_only=depth_only,
-            )
-        )
         if hashes != pipelines.inventory(source):
             raise ValueError("Input files changed while running")
-        cells = []
-        for r in records(folder, "cells.tsv", "run sample cell kept"):
-            if r["kept"] not in ("0", "1"):
-                raise ValueError("Cell retention requires kept=0 or 1")
-            cells.append(r)
-        if cells:
-            ids = {r["run"] for r in design}
-            keys = {(r["run"], r["sample"], r["cell"]) for r in cells}
-            if len(keys) != len(cells) or any(k[0] not in ids for k in keys):
-                raise ValueError("Duplicate cell ID or unknown cell run")
         methods, observations = method_results(
             design, samples, result["backgrounds"], blocks
         )
@@ -1323,7 +1531,7 @@ def sensitivity(
             design=design,
             run_status=status,
             step_reads=tracking,
-            cell_retention=cells,
+            cell_retention=_cell_retention(folder, design),
             feature_map=[
                 dict(run=i, feature=f, shared=v) for (i, f), v in mappings.items()
             ],
@@ -1335,14 +1543,7 @@ def sensitivity(
 
         sections["example_abundance"] = []
         sections["taxon_sources"] = list(
-            study.sources(
-                design,
-                status,
-                matrices,
-                blocks,
-                depth_only,
-                sections["example_abundance"],
-            )
+            study.sources(design, status, matrices, blocks, depth_only, sections["example_abundance"])
         )
         sections.update(extra_tables)
         sections["study_groups"] = [
@@ -1362,15 +1563,7 @@ def sensitivity(
 
             sections.update(
                 stability.compare(
-                    folder,
-                    design,
-                    matrices,
-                    blocks,
-                    case,
-                    control,
-                    seed,
-                    da_draws,
-                    gamma,
+                    folder, design, matrices, blocks, case, control, seed, da_draws, gamma,
                     include_halves=joint,
                     estimates_path=root / "effect_estimates.tsv",
                     excluded=excluded,
@@ -1383,15 +1576,7 @@ def sensitivity(
 
             if workflows:
                 genus, genus_warnings = wf.genus_comparison(
-                    folder,
-                    root,
-                    opts,
-                    design,
-                    blocks,
-                    sections,
-                    traces,
-                    errors,
-                    verified_genus,
+                    folder, root, opts, design, blocks, sections, traces, errors, verified_genus,
                 )
             for row in design:
                 run = row["run"]
@@ -1402,35 +1587,28 @@ def sensitivity(
                         fragments,
                     )
 
+            compare = wf.compare if workflows else analyze
+            extra, joint_warnings = compare(
+                folder, design, matrices, blocks, opts, sections, depth_only, traces
+            )
+            sections.update(extra)
             if workflows:
-                extra, joint_warnings = wf.compare(
-                    folder, design, matrices, blocks, opts, sections, depth_only, traces
-                )
                 from . import resolution, sequence_matches, uncertainty
 
-                comparison = {**sections, **extra}
-                native = sequence_matches.native_profiles(root, comparison, matrices)
-                presence.write(folder, root, design, matrices, comparison, depth_only, native=native)
+                native = sequence_matches.native_profiles(root, sections, matrices)
+                presence.write(folder, root, design, matrices, sections, depth_only, native=native)
                 uncertainty_views["exact"] = uncertainty.build(
                     root, design, matrices, status, depth_only
                 )
                 merged, notes = resolution.merged(
-                    folder, root, design, matrices, blocks, opts, comparison,
+                    folder, root, design, matrices, blocks, opts, sections,
                     depth_only, uncertainty_views, native=native,
                 )
-                extra.update(merged)
+                sections.update(merged)
                 joint_warnings.extend(notes)
                 joint_warnings.extend(genus_warnings)
                 for key, vals in genus.items():
-                    if key in sections:
-                        sections[key].extend(vals)
-                    else:
-                        extra.setdefault(key, []).extend(vals)
-            else:
-                extra, joint_warnings = analyze(
-                    folder, design, matrices, blocks, opts, sections, depth_only, traces
-                )
-            sections.update(extra)
+                    sections.setdefault(key, []).extend(vals)
         if export_run:
             export_matrix(root, export_run, matrices)
         if workflows:
@@ -1457,23 +1635,7 @@ def sensitivity(
         sections["blocks"] = [
             dict(dataset=d, sample=s, block=b) for (d, s), b in blocks.items()
         ]
-        owners = {r["run"]: r["workflow"] for r in design} if workflows else {}
-        for name, rows in sections.items():
-            if rows:
-                if workflows and name in (
-                    "run_status",
-                    "genus_status",
-                    "sample_metrics",
-                    "step_reads",
-                    "counts",
-                    "feature_map",
-                    "count_hashes",
-                ):
-                    rows = (dict(r, workflow=owners[r["run"]]) for r in rows)
-                tables.write_rows(root / (name + ".tsv"), rows)
-        if workflows:
-            diagnostics.write_matrices(root, sections)
-            diagnostics.write_depths(root, sections)
+        _write_tables(root, sections, workflows)
         taxonomy_views = {}
         if workflows:
             annotation_calls = {}
@@ -1497,14 +1659,7 @@ def sensitivity(
                         flush=True,
                     )
                 single, notes = wf.genus_comparison(
-                    folder,
-                    root,
-                    opts,
-                    design,
-                    blocks,
-                    sections,
-                    {},
-                    errors,
+                    folder, root, opts, design, blocks, sections, {}, errors,
                     standard_map=standard_map,
                 )
                 for key, rows in single.items():
@@ -1516,203 +1671,24 @@ def sensitivity(
             taxonomy.label_tables(root, design, annotations)
             for dataset, labels in annotations.items():
                 taxonomy_views.setdefault(dataset, {})["labels"] = labels
-        products = {p.name: reads.fingerprint(p) for p in sorted(root.glob("*.tsv"))}
-        if expected and expected["products"] != products:
-            raise ValueError("Analytical tables differ from the locked experiment")
-        lock = dict(
-            recipe="sensitivity",
-            schema_version=1,
-            options=opts,
-            inputs=hashes,
-            environment=env,
-            products=products,
+        _write_lock(root, opts, hashes, env, expected)
+        mode = "Imported" if precomputed else "FASTQ"
+        if demo or "inputs/PROBE-demo-v1.txt" in hashes:
+            mode = "Synthetic"
+        summary = _report_summary(
+            folder, root, opts, sections, blocks, depth_only, mode, panel_notes
         )
-        with tables.output(root / "run.lock.json") as f:
-            json.dump(lock, f, indent=2, allow_nan=False)
-        summary = dict(
-            studies=study.describe(
-                sections,
-                bool(folder and (folder / "groups.tsv").is_file()),
-                case,
-                control,
-                blocks,
-            ),
-            taxon_headlines={
-                r["dataset"]: r["headline"]
-                for r in study.overview(sections["taxon_sources"])
-            },
-            runs=len(design),
-            failed=sum(x["status"] == "failed" for x in status),
-            empty=sum(x["status"] == "empty" for x in status),
-            omitted=len(result["omitted"]),
-            datasets=len({r["dataset"] for r in design}),
-            mode="Synthetic"
-            if demo or "inputs/PROBE-demo-v1.txt" in hashes
-            else "Imported"
-            if precomputed
-            else "FASTQ",
-        )
-        if null_splits:
-            owners = {r["run"]: r["dataset"] for r in design}
-            summary["null_note"] = nulls.note(opts, blocks)
-            summary["null_plan"] = {
-                r["dataset"]: r["message"] for r in sections["null_plan"]
-            }
-            summary["null_results"] = [
-                dict(dataset=owners[r["run"]], **r) for r in sections["null_splits"]
-            ]
-        failed = summary["empty"] + summary["failed"]
-        warnings = list(panel_notes)
-        if workflows:
-            selected = {r["workflow"] for r in design if r["role"] == "choice"}
-            if (root / "dada2_model_warnings.tsv").is_file():
-                warnings.append(
-                    "DADA2 used standard error estimation where adjacent quality bins were unavailable. See dada2_model_warnings.tsv."
-                )
-            for row in records(
-                folder, "noise_validation.tsv", "workflow pool outcome status"
-            ):
-                if row["workflow"] not in selected or row["status"] == "pass":
-                    continue
-                ratio = row.get("ratio") or "unavailable"
-                warnings.append(
-                    f"{row['workflow']} · {row['pool']} · {row['outcome']} · "
-                    f"Split-half calibration warning. Estimated / observed noise was {ratio}. "
-                    "Interpret read-sampling variation cautiously for this workflow."
-                )
-        for d in sorted(depth_only):
-            warnings.append(
-                f"Warning: {d} has no usable shared region of at least 50 bases. Only assigned depth is ranked. Provide a feature map to compare features."
-            )
-        if precomputed and regions and (folder / "counts.tsv").is_file():
-            warnings.append(
-                "Variable-length DNA was matched assuming a common forward start and orientation. Check shared_regions.tsv or provide feature_map.tsv."
-            )
-        if any(r["sampled_out"] for r in inventory):
-            warnings.append(
-                "Shares apply to the sampled depth. Recheck the ranking at full depth."
-                if joint
-                else "Verdicts apply to sampled depth. Projected split noise assumes stable composition and linear yield. Re-run at full depth to check the ranking."
-            )
-        affected = sum(
-            s["status"] != "finished"
-            for r, s in zip(design, status)
-            if r["role"] == "choice"
-        )
-        choices = sum(r["role"] == "choice" for r in design)
-        if failed * 2 >= len(status) or (choices and affected * 2 >= choices):
-            warnings.append(
-                f"Warning: {failed} of {len(status)} runs failed or contained empty samples. Review read retention and settings before drawing conclusions."
-            )
-        if not joint and not result["step_impact"]:
-            warnings.append(
-                "No complete comparisons. Inspect the design, samples and run status."
-            )
-        if case and any(r["status"] != "tested" for r in sections["conclusion_runs"]):
-            warnings.append(
-                "ALDEx3 could not test every requested run. See conclusion_runs.tsv."
-            )
         if joint:
             from .joint import report
 
-            summary["warnings"] = warnings + joint_warnings
+            summary["warnings"].extend(joint_warnings)
             result = report(
                 root, summary, opts, sections, display_names, uncertainty_views, taxonomy_views
             )
             if workflows and not keep_stages and (root / "stages").is_dir():
                 shutil.rmtree(root / "stages")
             return result
-        summary["warnings"] = warnings
-        plot = dict(
-            decisions=sections["decisions"],
-            low_half_depth=spread.LOW_HALF_DEPTH,
-            regions={d: [r["start"], r["end"]] for d, r in regions.items()},
-            sampling=inventory,
-            conclusions=sections.get("conclusions", []),
-            effects=[
-                [
-                    r[k]
-                    for k in (
-                        "dataset",
-                        "feature",
-                        "run",
-                        "mean_log2_effect",
-                        "p_adj_bh",
-                    )
-                ]
-                for r in sections.get("pipeline_effects", [])
-            ],
-            conclusion_runs=sections.get("conclusion_runs", []),
-            omitted=result["omitted"],
-            impact=result["step_impact"],
-            backgrounds=result["backgrounds"],
-            catalog=catalog(assay),
-            methods=methods,
-            observations=observations,
-            tools=result["tool_sensitivity"],
-            sensitivity=[
-                [
-                    r[k]
-                    for k in (
-                        "dataset",
-                        "step",
-                        "background",
-                        "stage",
-                        "measure",
-                        "sample",
-                        "across",
-                        "within",
-                    )
-                ]
-                for r in result["sample_sensitivity"]
-            ],
-            units=design[0].get("units", "counts") if precomputed else "fragments",
-            runs=[
-                dict(**r, outcome=s["status"], message=s["reason"])
-                for r, s in zip(design, status)
-            ],
-            top=top_features(result["feature_sensitivity"]),
-        )
-        notes = [
-            "Verdicts count backgrounds whose spread exceeds their own split and rerun references. Each assessed background counts once. Backgrounds reuse samples and are not independent replications.",
-            "The bars describe variation over the tested choices. Each method has equal weight and its settings divide that weight equally. Differences also depend on the range and stringency of those settings.",
-            f"A background holds other processing choices fixed. Method means average the settings in that background. The outcome tables show observed sample totals and averages before weighting by {opts.get('block_name', 'sampling unit')}.",
-            "A missing split control means no sampling-noise estimate. Reruns describe repeatability only. Split differences in counts and proportions are scaled to full depth assuming independent sampling. Richness remains a half-depth diagnostic.",
-            "Intervals require six or more independent units with the same unit set across backgrounds. Noise comparisons are descriptive, not formal tests or evidence of equivalence.",
-            f"Each sample contributes equally unless repeated measures are grouped by {opts.get('block_name', 'sampling unit')}. Intervals resample independent units and hold backgrounds fixed.",
-            "Empty samples contribute to depth and richness. Their proportions are undefined. Failed sweeps are listed separately. An unavailable floor is not zero.",
-            "The pilot compares observed sequence identities unless a mapping is provided. Different trimmed lengths can create different features. Sensitivity alone cannot identify the most accurate choice.",
-        ]
-        previews = [
-            dict(
-                name=k,
-                rows=sections[k][:200],
-                total=len(sections[k]),
-                columns=len(sections[k][0]),
-            )
-            for k in (
-                "step_impact",
-                "method_results",
-                "sample_sensitivity",
-                "omitted",
-                "sampling",
-                "decisions",
-                "conclusions",
-                "conclusion_runs",
-            )
-            if sections.get(k)
-        ]
-        return reports.save(
-            root,
-            "sensitivity",
-            "Step sensitivity",
-            summary,
-            {},
-            notes,
-            opts,
-            plot=plot,
-            previews=previews,
-        )
+        return _pilot_report(root, opts, sections, summary, observations, regions, precomputed)
 
 
 def top_features(rows):

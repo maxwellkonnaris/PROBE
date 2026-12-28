@@ -290,3 +290,56 @@ def test_missing_panels_do_not_suggest_method_effects(tmp_path):
     assert not (out / "method_results.tsv").exists()
     assert not (out / "sample_sensitivity.tsv").exists()
     assert "Sample IDs differ" in (out / "omitted.tsv").read_text()
+
+
+@pytest.mark.parametrize("flags", [["--workflows"], ["--only", "DADA2"]])
+def test_demo_rejects_workflow_flags_before_reading_input(tmp_path, capsys, flags):
+    out = tmp_path / "out"
+    result = cli.main(["--json", "sensitivity", "--demo", *flags, "-o", str(out)])
+    assert result != 0
+    assert "demo" in json.loads(capsys.readouterr().out)["error"]["message"]
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("gamma", [-1, float("nan"), float("inf")])
+def test_invalid_gamma_fails_before_creating_output(tmp_path, gamma):
+    with pytest.raises(ValueError, match="gamma"):
+        sensitivity.sensitivity(tmp_path / "result", demo=True, gamma=gamma)
+    assert not (tmp_path / "result").exists()
+
+
+@pytest.mark.parametrize(
+    "name", ["pipelines", "workflows", "workflows_not", "samples", "mean_reads_when", " W"]
+)
+def test_import_rejects_ambiguous_workflow_headers(tmp_path, name):
+    tables.write_rows(tmp_path / "design.tsv", [dict(run="r", dataset="D", workflow=name)])
+    with pytest.raises(ValueError, match="workflow name"):
+        sensitivity.imported(tmp_path, joint=True)
+
+
+def test_duplicate_setting_in_import_is_not_silently_replaced(tmp_path):
+    tables.write_rows(tmp_path / "design.tsv", [
+        dict(run="r", dataset="D", workflow="W", configuration='{"x":["W",99],"x":["W",1]}')
+    ])
+    with pytest.raises(ValueError, match="Duplicate JSON property"):
+        sensitivity.imported(tmp_path, joint=True)
+
+
+def test_import_rejects_empty_status_with_positive_counts(tmp_path):
+    put(tmp_path / "design.tsv", "run,dataset,background,step,tool,setting\na,D,b,x,M,1\n")
+    put(tmp_path / "counts.tsv", "run,sample,feature,count\na,S,F,9\n")
+    put(tmp_path / "run_status.tsv", "run,status\na,empty\n")
+    with pytest.raises(ValueError, match="a is marked empty"):
+        sensitivity.imported(tmp_path)
+
+
+def test_import_rejects_reserved_genus_suffix(tmp_path):
+    put(tmp_path / "design.tsv", "run,dataset\na,Study · genus\n")
+    with pytest.raises(ValueError, match="reserved for genus"):
+        sensitivity.imported(tmp_path)
+
+
+def test_sample_whitespace_cannot_silently_exclude_runs(tmp_path):
+    put(tmp_path / "counts.tsv", "run,sample,feature,count\na,My sample ,F,9\n")
+    with pytest.raises(ValueError, match="sample IDs in counts.tsv"):
+        list(sensitivity.records(tmp_path, "counts.tsv", "run sample feature count"))
