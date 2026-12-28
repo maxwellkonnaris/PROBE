@@ -6,6 +6,7 @@ from itertools import chain
 from statistics import fmean, median
 
 from . import presence, spread, study, tables
+from .spread import stable_mean as average
 
 PARTS = ("samples", "counts", "scale", "workflows", "settings")
 
@@ -19,10 +20,6 @@ def wilson(p, depth):
         0 if p == 0 else (center - radius) / (1 + offset),
         1 if p == 1 else (center + radius) / (1 + offset),
     )
-
-
-def average(values):
-    return values[0] if min(values) == max(values) else fmean(values)
 
 
 def combine(workflows, observations, abundance=False):

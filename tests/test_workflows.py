@@ -30,6 +30,26 @@ def test_workflow_variance_identity():
     )
 
 
+@pytest.mark.parametrize("metric", ["counts", "depth"])
+@pytest.mark.parametrize("start, size", [(100_000_000, 2), (20_000_000, 3)])
+def test_one_read_setting_change_survives_large_workflow_difference(metric, start, size):
+    from probe_sequencing import joint
+
+    rows = [{"a": n, "b": 5} for n in [1, *range(start, start + size)]]
+    configs = [{"cut": i} for i in range(len(rows))]
+    expected = (size**2 - 1) / 12  # Population variance of consecutive integers.
+    for order in (list(range(len(rows))), list(reversed(range(len(rows))))):
+        groups = {"X": [order[0]], "Y": order[1:]}
+        gram, _ = joint.sample_grams([rows[i] for i in order], ["a", "b"], [], metric)
+        values = {
+            (r["workflow"], r["source"]): r["variance"]
+            for r in workflows.partition(gram, groups, configs)
+        }
+        assert values["Y", "cut"] == pytest.approx(expected)
+        assert values["Y", "Interactions"] == pytest.approx(0)
+        assert values["All", "Within workflows"] == pytest.approx(expected / 2)
+
+
 def fixture(src, fail=False, halves=False):
     src.mkdir()
     design = []

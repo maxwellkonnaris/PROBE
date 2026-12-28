@@ -555,3 +555,38 @@ def test_deblur_main_and_import(tmp_path, monkeypatch):
     shutil.copyfile(imported / "counts.tsv", forward / "counts.tsv")
     with pytest.raises(ValueError, match="forward-only"):
         sensitivity.sensitivity(tmp_path / "rejected", forward)
+
+
+def test_sample_names_cannot_replace_matrix_columns(tmp_path):
+    samples = ["feature", "dataset", "genus", "run", "sample:feature", "coast"]
+    cells = [
+        dict(dataset=d, feature="SR-123456789abc", sample=s,
+             count_mean=i, count_sd=0, relative_mean=1, relative_sd=0)
+        for d in ("D1", "D2") for i, s in enumerate(samples)
+    ]
+    diagnostics.write_matrices(tmp_path, {"cell_variability": cells})
+    rows = list(tables.rows(tmp_path / "count_mean.tsv"))
+    assert [r["dataset"] for r in rows] == ["D1", "D2"]
+    assert rows[0]["feature"] == "SR-123456789abc"
+    assert rows[0]["sample:feature"] == "4"
+    assert rows[0]["coast"] == "5"
+    assert list(rows[0].values())[2:] == list(map(str, range(len(samples))))
+    assert "genus" not in rows[0]
+
+
+def test_setting_contrasts_reused_only_for_matching_pipeline_sets(monkeypatch):
+    configs = [dict(x=("W", i), y=("W", j)) for i in range(3) for j in range(2)][:-1]
+    groups = {"W": list(range(5))}
+    values = [{i: i + offset for i in range(n)} for n, offset in [(5, 0), (5, 2), (4, 5)]]
+    expected = [diagnostics.breakdown(v, groups, configs) for v in values]
+    calls = []
+    basis = diagnostics.spread.joint_basis
+
+    def record(grid):
+        calls.append(len(grid))
+        return basis(grid)
+
+    monkeypatch.setattr(diagnostics.spread, "joint_basis", record)
+    plan = diagnostics._grid_plan(configs)
+    assert [diagnostics.breakdown(v, groups, configs, plan) for v in values] == expected
+    assert calls == [5]  # The four-run subset is a complete 2 × 2 grid.
