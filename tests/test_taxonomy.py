@@ -74,6 +74,20 @@ def test_variance_split_workflow_weights():
     assert study.weights(workflows)[0] == 0.5
 
 
+def test_many_pipelines_preserve_constant_and_small_variances():
+    x = np.zeros((400, 2, 2, 3))
+    x[..., 0] = 1
+    means, parts = taxonomy.components(x, ["A"] * len(x))
+    assert np.array_equal(means, [1, 0, 0])
+    assert not parts.any()
+
+    # One read moves to another genus in half of these deep libraries.
+    x[::2] = [1 - 1e-8, 1e-8, 0]
+    means, parts = taxonomy.components(x, ["A"] * len(x))
+    np.testing.assert_allclose(parts[1], [2.5e-17, 2.5e-17, 0], rtol=2e-8)
+    assert not parts[[0, 2, 3, 4]].any()
+
+
 def test_native_renames_and_depth(tmp_path, study_folder):
     src, called = study_folder
     baseline = tmp_path / "baseline"

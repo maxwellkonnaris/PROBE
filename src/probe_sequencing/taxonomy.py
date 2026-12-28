@@ -275,6 +275,9 @@ def pair_groups(left, right, a, b, *, aligned=None):
 
 def components(x, workflows):
     """Population variance for pipeline x database x cutoff x taxon proportions."""
+    # Remove a fixed reference before weighting so constant taxa have exactly zero variance.
+    origin = x[0, 0, 0]
+    x = np.subtract(x, origin, dtype=float)
     w = study.weights(workflows)
     p = x.mean(axis=(1, 2))
     means = np.stack(
@@ -295,14 +298,23 @@ def components(x, workflows):
     t = np.einsum("i,ijkl->jkl", w, x)
     database = t.mean(axis=1).var(axis=0)
     cutoff = t.var(axis=1).mean(axis=0)
-    residual = x - p[:, None, None, :] - t + center
-    combined = np.einsum("i,ijkl->l", w, residual**2) / (x.shape[1] * x.shape[2])
-    total = np.einsum("i,ijkl->l", w, (x - center) ** 2) / (x.shape[1] * x.shape[2])
+
+    def variance(centered):
+        return np.einsum("i,ijkl,ijkl->l", w, centered, centered) / (
+            x.shape[1] * x.shape[2]
+        )
+
+    # Reuse the private working array for deviations, then interaction residuals.
+    x -= center
+    total = variance(x)
+    x -= (p - center)[:, None, None, :]
+    x -= t - center
+    combined = variance(x)
     parts = np.array([between, within, database, cutoff, combined])
     parts[parts < 1e-30] = 0
     if not np.allclose(parts.sum(axis=0), total, rtol=1e-10, atol=1e-28):
         raise ArithmeticError("Taxonomy variance components do not sum to the total")
-    return center, parts
+    return center + origin, parts
 
 
 def direction(values):

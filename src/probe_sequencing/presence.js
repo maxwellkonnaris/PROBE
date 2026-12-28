@@ -8,11 +8,12 @@ function presenceView(dataset) {
  }
  warnings.hidden=!warnings.childElementCount;
  const views=p.presence?.[dataset];
- $("presence").hidden=!views?.exact;
- if(!views?.exact)return;
+ $("presence").hidden=!views?.exact&&!views?.merged;
+ if($("presence").hidden)return;
  const resolution=$("presenceResolution"),version=$("presenceVersion");
  const search=$("presenceSearch"),group=$("presenceGroup"),yes=$("presenceFound"),no=$("presenceAbsent");
  resolution.options[0].disabled=!views.merged;
+ resolution.options[1].disabled=!views.exact;
  resolution.value=views.merged?"merged":"exact";
  $("presenceNote").textContent=(views.merged?"":"97% comparison unavailable. ")+
    "OTU methods group similar sequences on purpose, so exact sequences show more differences."+
@@ -27,8 +28,9 @@ function presenceView(dataset) {
    options(group,[...new Set(data.features.map(r=>r[1]))].sort());
    options(yes,eligible); options(no,eligible);
    search.value="";
-   version.options[1].disabled=!data.summary.some(r=>r[0]==="standard");
-   version.value="any";
+   for(const option of version.options)option.disabled=!data.summary.some(r=>r[0]===option.value);
+   version.value=version.options[0].disabled?"standard":"any";
+   if(version.value==="standard")$("presenceStatus").textContent="No main pipeline reached one read for any feature in a single sample.";
    function summary(){
      const source=data.summary.filter(r=>r[0]===version.value);
      const groups=source.filter(r=>r[1]==="group").sort((a,b)=>b[3]-a[3]);
